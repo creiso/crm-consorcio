@@ -56,6 +56,8 @@ export async function paraCrm(msg, pnDoLid, meuNumero) {
     texto,
     em: new Date(segundos ? segundos * 1000 : Date.now()).toISOString(),
     de_mim: !!msg.key.fromMe,
+    // nome do perfil de quem mandou: vira o nome do lead quando a pessoa ainda não está no CRM
+    ...(!msg.key.fromMe && msg.pushName ? { nome: msg.pushName } : {}),
   };
 }
 

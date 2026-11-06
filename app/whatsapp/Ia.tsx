@@ -27,7 +27,7 @@ Perguntas frequentes e respostas:
 const MODOS: { id: Modo; titulo: string; texto: string }[] = [
   { id: "desligada", titulo: "Desligada", texto: "Ninguém recebe resposta da IA. As mensagens de leads avisam o consultor no Kanban." },
   { id: "teste", titulo: "Só números de teste", texto: "A IA responde apenas os números listados abaixo. Comece por aqui." },
-  { id: "ligada", titulo: "Ligada para os leads", texto: "A IA responde quem é lead, nas etapas Lead, Em atendimento, Quente e Frio. Outros números não recebem resposta dela." },
+  { id: "ligada", titulo: "Ligada para os leads", texto: "A IA responde os leads nas etapas Lead, Em atendimento, Quente e Frio. Quem chamar no WhatsApp sem ser lead vira lead no Kanban, vai para um consultor pela roleta e também recebe resposta." },
 ];
 const AVISO_LIGADA = "No plano grátis do Gemini, o Google pode usar e pessoas podem ler o que é enviado, e os termos dele pedem para não enviar dados pessoais. "
   + "O CRM esconde nome, telefone, CPF e e-mail, mas outras informações que o cliente escrever podem passar.\n\nLigar a IA para os leads mesmo assim?";
@@ -139,7 +139,7 @@ export default function Ia() {
         <label className="wa-campo">
           Números de teste
           <input placeholder="42 99906-0600, 11 98888-7777" value={numeros} onChange={(e) => mudou(setNumeros)(e.target.value)} />
-          <small>A IA responde estes números em qualquer modo, menos Desligada, mesmo que não sejam leads.</small>
+          <small>A IA responde estes números em qualquer modo, menos Desligada, mesmo que não sejam leads. Eles nunca viram lead.</small>
         </label>
 
         <label className="wa-campo">

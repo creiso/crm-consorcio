@@ -160,7 +160,7 @@ export function lerLinha(row: Row, origem: string) {
 export type Distribuicao = { modo: "automatica" | "manual"; equipes: string[] };
 
 // Coordenador não entra na roleta: só papel "vendedor", ativo e marcado "na roleta".
-async function rodarRoleta(leadIds: string[], equipes: string[]) {
+export async function rodarRoleta(leadIds: string[], equipes: string[]) {
   const supa = db();
   const q = supa.from("vendedores").select("id, equipe_id")
     .eq("papel", "vendedor").eq("ativo", true).eq("na_roleta", true)

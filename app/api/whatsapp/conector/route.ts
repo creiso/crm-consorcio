@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/supabase";
-import { atualizarConversas, iniciarConversas, marcarLead, responderConversas } from "@/lib/ia";
+import { atualizarConversas, criarLeadsDoWhatsapp, iniciarConversas, marcarLead, responderConversas } from "@/lib/ia";
 import { LIMITE_ENVIANDO_MIN, LIMITE_PENDENTE_MIN, conectorAutorizado, leadsDosTelefones } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60; // a resposta da IA é gerada dentro desta chamada
 
-type Recebida = { wa_id: string; telefone: string; texto: string; em: string; de_mim?: boolean };
+type Recebida = { wa_id: string; telefone: string; texto: string; em: string; de_mim?: boolean; nome?: string | null };
 type Resultado = { id: string; ok: boolean; wa_id?: string; erro?: string };
 type Corpo = { estado?: string; qr?: string | null; numero?: string | null; aviso?: string | null; recebidas?: Recebida[]; resultados?: Resultado[] };
 
@@ -31,6 +31,8 @@ export async function POST(req: Request) {
   const recebidas = (c.recebidas ?? []).filter((m) => m.wa_id && m.telefone && m.texto);
   if (recebidas.length) {
     const leads = await leadsDosTelefones(recebidas.map((m) => m.telefone));
+    // quem chamou sem ser lead vira lead antes de gravar: as mensagens e a conversa já saem ligadas a ele
+    await criarLeadsDoWhatsapp(recebidas, leads, agora).catch((e) => console.error("Lead do WhatsApp:", e.message));
     const { error } = await supa.from("whatsapp_mensagens").upsert(recebidas.map((m) => ({
       wa_id: m.wa_id,
       telefone: m.telefone,

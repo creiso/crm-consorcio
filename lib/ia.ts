@@ -1,5 +1,6 @@
 import { db } from "./supabase";
 import { colocarNome, esconderDados, trocarNomes } from "./dadosPessoais";
+import { rodarRoleta } from "./leads";
 import { textoFormulario } from "./texto";
 import { chaveConversa, telefoneWhatsapp, variacoesCelular } from "./whatsapp";
 
@@ -21,7 +22,8 @@ const TEMPO_MAX_MS = 20_000;        // a chamada do conector não pode ficar pre
 const HISTORICO = 30;
 const LOTE = 10;
 const ETAPAS_DA_IA = ["lead", "atendimento", "quente", "frio"]; // reunião, venda e descarte ficam com o consultor
-const CAMPOS_LEAD = "id, nome, status, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
+const CAMPOS_LEAD = "id, nome, status, origem, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
+const LEAD_NOVO_DIAS = 7;           // quem chamou há mais tempo que isso (conector desligado) não vira lead
 
 // Primeira mensagem para lead novo: é a forma de uso que mais arrisca bloqueio do chip, por isso os limites.
 const HORA_INICIO = 8;              // lead que chega fora do horário recebe a partir daqui
@@ -41,7 +43,7 @@ export type Conversa = {
   aguardando_ia: boolean; tentativas_ia: number; ia_pausada: boolean; motivo: string | null; pausada_em: string | null;
 };
 type LeadIa = {
-  id: string; nome: string; status: string; interesse: string | null; valor_pretendido: number | null;
+  id: string; nome: string; status: string; origem?: string | null; interesse: string | null; valor_pretendido: number | null;
   valor_consorcio: string | null; conhece_consorcio: string | null;
 };
 export type TurnoIa = { de: "cliente" | "equipe"; texto: string };
@@ -114,6 +116,7 @@ export function montarInstrucoes(config: Pick<ConfigIa, "instrucoes" | "exemplos
     `Informações da empresa:\n${config.instrucoes.trim() || "(nada cadastrado: transfira qualquer pergunta específica)"}`,
     config.exemplos.trim() && `Exemplos de conversas reais que deram certo. Imite o jeito de falar, sem copiar dados nem promessas:\n${config.exemplos.trim()}`,
     formulario && `O que esta pessoa preencheu no formulário:\n${formulario}`,
+    lead?.origem === "whatsapp" && "Esta pessoa chamou a equipe no WhatsApp por conta própria: não preencheu formulário nenhum.",
     `Agora é ${agoraEmBrasilia(agora)} (horário de Brasília).`,
   ].filter(Boolean).join("\n\n");
 }
@@ -380,7 +383,69 @@ export async function iniciarConversas(agora = new Date()) {
   }
 }
 
-type Recebida = { telefone: string; em: string; de_mim?: boolean };
+type Recebida = { telefone: string; em: string; de_mim?: boolean; nome?: string | null };
+
+// O WhatsApp ainda conhece muito celular antigo sem o 9: no lead fica o número como se disca hoje.
+export function comNoveDigitos(tel: string) {
+  return /^55\d{2}[6-9]\d{7}$/.test(tel) ? tel.slice(0, 4) + "9" + tel.slice(4) : tel;
+}
+
+// Nome do perfil do WhatsApp sem caracteres invisíveis. Sem pelo menos duas letras ("." ou só emoji), vale o telefone.
+export function nomeDoContato(perfil: string | null | undefined, tel: string) {
+  const limpo = String(perfil ?? "").replace(/[\p{Cc}​‌‎‏‪-‮⁦-⁩﻿]/gu, "").replace(/\s+/g, " ").trim();
+  const nome = Array.from(limpo).slice(0, 120).join("").trim();
+  if ((nome.match(/\p{L}/gu)?.length ?? 0) >= 2) return nome;
+  const partes = tel.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return partes ? `(${partes[1]}) ${partes[2]}-${partes[3]}` : tel;
+}
+
+// Quem chama o chip sem ser lead vira lead, com o nome do perfil do WhatsApp, e vai para um consultor pela
+// roleta de todas as equipes; depois a IA responde como a qualquer lead. Só com a IA ligada para os leads.
+// Ficam de fora: número de teste, número de fora do Brasil (quase sempre golpe ou propaganda), contato sem
+// telefone conhecido e conversa que uma pessoa já assumiu (como alguém com quem o dono do chip fala pelo celular).
+// Acrescenta os leads criados em `leads`, para as mensagens e a conversa já ficarem ligadas a eles.
+export async function criarLeadsDoWhatsapp(recebidas: Recebida[], leads: Map<string, string>, agora = new Date()) {
+  const limite = agora.getTime() - LEAD_NOVO_DIAS * 86_400_000;
+  const novas = recebidas.filter((m) => !m.de_mim && !leads.has(m.telefone) && /^55\d{10,11}$/.test(m.telefone) && new Date(m.em).getTime() > limite);
+  if (!novas.length) return;
+  const supa = db();
+  const { data: config } = await supa.from("whatsapp_ia").select("modo, numeros_teste").eq("id", 1).maybeSingle();
+  if (config?.modo !== "ligada") return;
+
+  const fora = new Set([
+    ...((config.numeros_teste ?? []) as string[]).map(chaveConversa),
+    ...recebidas.filter((m) => m.de_mim).map((m) => chaveConversa(m.telefone)), // o dono do chip está falando com ela agora
+  ]);
+  const pessoas = new Map<string, Recebida>();
+  for (const m of novas) {
+    const chave = chaveConversa(m.telefone);
+    if (fora.has(chave)) continue;
+    const antes = pessoas.get(chave);
+    pessoas.set(chave, { ...m, em: antes && antes.em < m.em ? antes.em : m.em, nome: antes?.nome || m.nome });
+  }
+  if (!pessoas.size) return;
+  const { data: assumidas, error } = await supa.from("whatsapp_conversas").select("chave").in("chave", [...pessoas.keys()]).eq("ia_pausada", true);
+  if (error) return; // SQL 017 ainda não rodou
+  for (const c of assumidas ?? []) pessoas.delete(c.chave);
+  if (!pessoas.size) return;
+
+  const conversaDoLead = new Map<string, string>(); // external_key → chave da conversa
+  const novos = [...pessoas].map(([chave, m]) => {
+    const telefone = comNoveDigitos(m.telefone);
+    conversaDoLead.set(`whatsapp:${telefone}`, chave);
+    return { external_key: `whatsapp:${telefone}`, nome: nomeDoContato(m.nome, telefone), telefone, status: "lead", origem: "whatsapp", plataforma: "wa", criado_em: m.em };
+  });
+  // a chave já existe quando o telefone do lead foi trocado no CRM: a conversa continua nele
+  const gravou = await supa.from("leads").upsert(novos, { onConflict: "external_key", ignoreDuplicates: true });
+  if (gravou.error) throw new Error(gravou.error.message);
+  const { data: criados } = await supa.from("leads").select("id, external_key, vendedor_id").in("external_key", [...conversaDoLead.keys()]);
+  const semDono = (criados ?? []).filter((l) => !l.vendedor_id).map((l) => l.id);
+  if (semDono.length) await rodarRoleta(semDono, []);
+  for (const l of criados ?? []) {
+    const chave = conversaDoLead.get(l.external_key);
+    for (const m of recebidas) if (chaveConversa(m.telefone) === chave) leads.set(m.telefone, l.id);
+  }
+}
 
 // Atualiza a situação de cada conversa com o que acabou de chegar. Mensagem digitada no celular do chip
 // significa que uma pessoa assumiu: a IA para nessa conversa até alguém devolver.
