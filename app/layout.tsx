@@ -38,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               )}
               {admin && <Link href="/usuarios">Usuários</Link>}
               {admin && <Link href="/whatsapp">WhatsApp</Link>}
+              {admin && <Link href="/avapro">AvaPro</Link>}
             </div>
             <Link href="/perfil" className="eu" title="Meu perfil">
               <span className="eu-nome">

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Robô AvaPro · OnionCRM",
+  "version": "0.1.0",
+  "description": "Vigia as notificações de lead do AvaPro, clica em Qualificar dentro do prazo e avisa o OnionCRM.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "alarms", "notifications"],
+  "host_permissions": ["https://avapro.ademicon.com.br/*", "https://crm-consorcio-seven.vercel.app/*"],
+  "background": { "service_worker": "fundo.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://avapro.ademicon.com.br/*"],
+      "js": ["regras.js", "pagina.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "action": { "default_popup": "popup.html", "default_title": "Robô AvaPro" },
+  "options_page": "opcoes.html",
+  "icons": { "128": "icone.png" }
+}

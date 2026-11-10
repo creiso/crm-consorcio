@@ -1,0 +1,24 @@
+/* janelinha e configuração do robô: mesmas cores do OnionCRM */
+:root { --text: #0f172a; --muted: #64748b; --line: #e6e8ec; --brand: #8f2fc2; --brand-hover: #7424a3; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; font: 13px/1.45 system-ui, "Segoe UI", sans-serif; color: var(--text); background: #fff; }
+body.janelinha { width: 330px; }
+body.pagina { max-width: 540px; margin: 0 auto; padding: 28px 16px; }
+h1 { margin: 0 0 4px; font-size: 16px; color: #24005e; }
+p { margin: 0 0 12px; color: var(--muted); }
+label { display: grid; gap: 4px; font-weight: 600; margin-bottom: 12px; }
+label small, .nota { font-weight: 400; color: var(--muted); }
+input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; width: 100%; }
+input:focus { outline: none; border-color: var(--brand); }
+button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; background: var(--brand); color: #fff; cursor: pointer; }
+button:hover { background: var(--brand-hover); }
+button.secundario { background: #fff; color: var(--text); border-color: var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+.estado { font-weight: 600; padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; overflow-wrap: anywhere; }
+.estado.ok { background: #e5f5e5; color: #006300; }
+.estado.aviso { background: #fff4d6; color: #7a4f00; }
+.estado.off { background: #fdecee; color: #b4232c; }
+.linha { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.lista { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.lista li { border-top: 1px solid var(--line); padding-top: 6px; overflow-wrap: anywhere; }
+.lista small { display: block; color: var(--muted); }

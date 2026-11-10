@@ -1,0 +1,166 @@
+<!doctype html>
+<!-- AvaPro de mentira para o teste do robô (ponta_a_ponta.py). Copia só a estrutura das telas que o robô lê,
+     como estavam em 09/11/2026, com um lead inventado. O botão "Qualificar" é um palpite: o de verdade só
+     aparece com lead no prazo e ainda não foi visto. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>AVA PRO</title>
+  <style>.fixed { position: fixed; inset: 0; background: #fff; overflow: auto; } .cursor-pointer { cursor: pointer; }</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  const dois = (n) => String(n).padStart(2, "0");
+  const naTela = (d) => `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} as ${dois(d.getHours())}:${dois(d.getMinutes())}`;
+  // o lead chegou há 10 minutos; a hora fica guardada para não mudar entre uma carga e outra da página
+  const chegou = new Date(Number(localStorage.chegou ?? (localStorage.chegou = Date.now() - 10 * 60_000)));
+  const LEAD = { id: "aaaaaaaaaaaaaaaaaaaaaaaa", pessoa: "bbbbbbbbbbbbbbbbbbbbbbbb", nome: "Maria Teste de Souza", email: "maria.teste@example.com", telefone: "(42) 99906-0600", valor: "R$ 100.000,00", produto: "Imóvel" };
+  const OUTRO = { id: "cccccccccccccccccccccccc", pessoa: "dddddddddddddddddddddddd", nome: "Maria Teste", email: "outra@example.com", telefone: "(41) 98888-7777", valor: "R$ 80.000,00", produto: "Veículo" };
+  const qualificado = () => localStorage.qualificado === "sim";
+  const MENSAGENS = {
+    "Imóvel": [
+      { id: "eeeeeeeeeeeeeeeeeeeeeeee", texto: "Lead JOAO ANTIGO DA SILVA que você já está atendendo gerou uma nova oportunidade", lida: true },
+      { id: LEAD.id, texto: `Lead ${LEAD.nome}, recebido em ${naTela(chegou)}`, lida: false },
+      { id: "ffffffffffffffffffffffff", texto: "Atenção lead expirado: Pedro Velho para sua matricula 001234 em 01/11/2026 as 12:52", lida: true },
+      { id: "111111111111111111111111", texto: "Lead Pedro Velho, recebido em 01/11/2026 as 08:52", lida: true },
+      { id: "222222222222222222222222", texto: "Você recebeu uma venda de Lar de um de seus candidatos do prévias", lida: true },
+    ],
+    "Serviços": [],
+    "Outros": [{ id: "333333333333333333333333", texto: "A primeira parcela do(s) contrato(s) de n° 1100996449 acabou de ser paga via pix.", lida: false }],
+  };
+  const naoLidas = (produto) => MENSAGENS[produto].filter((m) => !m.lida).length;
+  const total = () => Object.keys(MENSAGENS).reduce((n, p) => n + naoLidas(p), 0);
+
+  const raiz = document.getElementById("root");
+  const blocosCinza = '<div class="animate-pulse"><div class="flex flex-col"><div class="border rounded-lg mb-2"><div class="p-4"></div></div></div></div>';
+  let pedido = 0; // só a última tela pedida é desenhada
+
+  function moldura(pagina) {
+    raiz.innerHTML = `
+      <div class="flex">
+        <aside>
+          <button type="button"><span class="block text-sm font-bold">CONSULTORIA DE TESTE LTDA</span><span class="block text-xs">REPRESENTANTE</span></button>
+          <a href="/">Tela inicial</a>
+          <a href="/board">Pipeline</a>
+        </aside>
+        <div class="flex-1">
+          <div class="flex justify-between">
+            <label>Loja<select><option>CIDADE DE TESTE - PR</option></select></label>
+            <div class="relative inline-flex shrink-0"><div class="p-1 bg-white rounded-full cursor-pointer" data-ir="/notification"><svg></svg></div><span>${total()}</span></div>
+          </div>
+          ${pagina}
+        </div>
+      </div>`;
+  }
+
+  const linha = (esquerda, texto, extra = "") => `
+    <div class="flex justify-between group items-center relative p-4 w-full gap-6 cursor-pointer" ${extra}>
+      <div class="flex items-center gap-6"><div class="text-center">${esquerda}</div><div class="">${texto}</div></div><div><svg></svg></div>
+    </div>`;
+  const lista = (titulo, linhas) => `<div class="mt-6"><h1 class="text-3xl mb-6">${titulo}</h1><section class="relative mb-8"><div></div><main class="flex flex-col">${linhas}</main></section></div>`;
+
+  function notificacoes(produtoAberto, carregando) {
+    const produtos = Object.keys(MENSAGENS).map((p) => linha(naoLidas(p), `${p} `, `data-produto="${p}"`)).join("");
+    const mensagens = produtoAberto ? MENSAGENS[produtoAberto] : [];
+    const direita = carregando ? blocosCinza : mensagens.length
+      ? lista("", mensagens.map((m) => linha(`<i class="fa-regular ${m.lida ? "fa-envelope-open" : "fa-envelope"} fa-lg"></i>`, m.texto, `data-ir="/notification/detail/${m.id}"`)).join(""))
+      : "";
+    moldura(`<div class="mb-8 grid md:grid-cols-2 gap-6 p-6"><div>${lista("Produtos", produtos)}</div><div>${direita}</div></div>`);
+  }
+
+  function detalhe(id) {
+    const mensagem = Object.values(MENSAGENS).flat().find((m) => m.id === id);
+    const doLead = id === LEAD.id;
+    const descricao = doLead ? `Atenção lead recebido: ${LEAD.nome} para sua matricula 001234 em ${naTela(chegou)}` : "";
+    moldura(`
+      <div class="p-6"><button class="flex items-center" data-ir="/notification"><div><i class="fa fa-arrow-left"></i></div><span class="font-bold">Voltar</span></button></div>
+      <div class="p-6"><p class="mb-9">${mensagem?.texto ?? ""}</p><hr></div>
+      <div class="p-6">${descricao}${doLead && !qualificado() ? ' <div class="mt-4"><button type="button" id="qualificar" class="rounded-full">Qualificar</button></div>' : ""}</div>`);
+  }
+
+  function card(p, coluna) {
+    return `
+      <div data-rbd-draggable-context-id="0" data-rbd-draggable-id="${p.id}" data-pessoa="${p.pessoa}" class="p-3 mb-4 rounded-lg font-bold cursor-pointer border border-b-4">
+        <div class="flex justify-between items-center"><h1>${p.nome}</h1></div>
+        <div class="flex mb-3 gap-3 justify-between">
+          <div><p class="mt-2 text-gray-600">Valor do crédito</p><p class="text-sm">${p.valor}</p></div>
+          <div class="mt-4 mb-3"><div class="py-1 px-3 text-sm inline-block rounded-lg text-white">${p.produto}</div></div>
+        </div>
+        ${coluna === "Novo Lead" ? '<div class="my-6"><div class="text-xs">Você tem 03:40 para iniciar esse atendimento.</div></div>' : ""}
+        <div class="flex items-center justify-between"><p class="text-xs">${naTela(chegou).slice(0, 10)}</p><p class="text-xs">Ademicon</p></div>
+      </div>`;
+  }
+
+  function pipeline(aberto) {
+    const colunas = { "Novo Lead": qualificado() ? [LEAD] : [], "Atendimento": [OUTRO], "Proposta": [] };
+    const quadro = Object.entries(colunas).map(([nome, cards]) => `
+      <div class="flex gap-5"><div class="border-b border-r p-2 grow">
+        <div class="flex items-center border mb-2 rounded-lg px-4 py-3 gap-2"><div class="h-4 w-4 rounded-md"></div><h3 class="font-bold pr-2">${nome}</h3><span class="text-sm">${cards.length}</span></div>
+        <div class="px-1 pb-2">${cards.map((c) => card(c, nome)).join("")}</div>
+      </div></div>`).join("");
+    const p = [LEAD, OUTRO].find((x) => x.id === aberto);
+    const janela = !p ? "" : `
+      <div class="fixed"><div><div class="flex flex-col">
+        <div class="flex items-center justify-between border-b p-6"><div class="flex items-center gap-6"><div class="bg-content2 p-3 rounded-lg"><h1 class="">Valor do crédito</h1><h1 class="font-bold text-lg">${p.valor}</h1></div></div></div>
+        <div class="grid"><div class="p-6"><div class="p-4 border rounded-lg shadow-md"><div class="mb-3"><div class="flex justify-between items-center"><div class="flex w-full items-center">
+          <div class="flex justify-between items-center w-full">
+            <div class="block"><h1 class="font-extrabold">${p.nome}</h1><div><div class="flex gap-2"><svg></svg><h1>${p.email}</h1></div><div class="flex gap-2"><svg></svg><h1>${p.telefone}</h1></div></div></div>
+            <div><button type="button">Editar informações</button></div>
+          </div></div></div></div></div>
+          ${p === LEAD ? '<div class="p-6"><p>1. Qual o objetivo do cliente com o consórcio?</p><button type="button" disabled>Mover para atendimento</button></div>' : ""}
+        </div></div>
+      </div></div></div>`;
+    moldura(`<div class="p-6"><button data-ir="/"><span class="font-bold">Voltar</span></button><h1>Board - Padrão</h1></div><div class="flex">${quadro}</div>${janela}`);
+  }
+
+  // Cada tela demora um pouco para chegar, como no site: primeiro os blocos cinza, depois o conteúdo.
+  function desenhar() {
+    const meu = ++pedido;
+    const depois = (ms, f) => setTimeout(() => meu === pedido && f(), ms);
+    const { pathname, searchParams } = new URL(location.href);
+    if (pathname === "/notification") {
+      moldura(`<div class="mb-8 grid md:grid-cols-2 gap-6 p-6"><div>${blocosCinza}</div><div></div></div>`);
+      depois(400, () => notificacoes(null, false));
+    } else if (pathname.startsWith("/notification/detail/")) {
+      moldura(blocosCinza);
+      depois(500, () => detalhe(pathname.split("/").pop()));
+    } else if (pathname === "/board") {
+      moldura(blocosCinza);
+      depois(600, () => pipeline(searchParams.get("crm")));
+    } else {
+      moldura('<div class="p-6"><h1>Tela inicial</h1></div>');
+    }
+  }
+  function ir(caminho) {
+    history.pushState({}, "", caminho);
+    desenhar();
+  }
+
+  document.addEventListener("click", (e) => {
+    const alvo = e.target.closest("[data-ir], [data-produto], [data-rbd-draggable-id], a[href], #qualificar");
+    if (!alvo) return;
+    e.preventDefault();
+    if (alvo.id === "qualificar") {
+      // o servidor demora um instante; depois o botão some e aparece o aviso por cima da tela
+      setTimeout(() => {
+        localStorage.qualificado = "sim";
+        MENSAGENS["Imóvel"].find((m) => m.id === LEAD.id).lida = true;
+        if (location.pathname.startsWith("/notification/detail/")) detalhe(LEAD.id);
+        document.body.insertAdjacentHTML("beforeend", '<ol><li data-sonner-toast="">Lead qualificado</li></ol>');
+      }, 800);
+    } else if (alvo.dataset.produto) {
+      const meu = ++pedido;
+      notificacoes(alvo.dataset.produto, true);
+      setTimeout(() => meu === pedido && notificacoes(alvo.dataset.produto, false), 700);
+    } else if (alvo.dataset.rbdDraggableId) {
+      ir(`/board?crm=${alvo.dataset.rbdDraggableId}&person=${alvo.dataset.pessoa}`);
+    } else {
+      ir(alvo.dataset.ir ?? alvo.getAttribute("href"));
+    }
+  });
+  window.addEventListener("popstate", desenhar);
+  desenhar();
+</script>
+</body>
+</html>

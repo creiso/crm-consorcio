@@ -58,6 +58,9 @@ function syncTudo() {
 
 Depois: Acionadores (relógio) → Adicionar → `onEditSync` → "Da planilha" → "Ao editar" (e outro "Ao alterar" se linhas chegam por formulário/Zapier).
 
+## Robô do AvaPro (leads da Ademicon)
+Extensão do Chrome na pasta `avapro-robo`: vigia as notificações de lead do AvaPro, clica em Qualificar dentro do prazo e entrega o lead ao CRM para a IA do WhatsApp começar a conversa. A situação de cada robô, a configuração e os leads ficam na tela **AvaPro** (só admin). Instalação: [avapro-robo/LEIA-ME.md](avapro-robo/LEIA-ME.md).
+
 ## Rodar local
 ```bash
 npm install

@@ -1,4 +1,5 @@
 import { db } from "./supabase";
+import { ORIGEM_AVAPRO, primeiraMensagemDoAvapro } from "./avapro";
 import { colocarNome, esconderDados, trocarNomes } from "./dadosPessoais";
 import { rodarRoleta } from "./leads";
 import { textoFormulario } from "./texto";
@@ -115,8 +116,9 @@ export function montarInstrucoes(config: Pick<ConfigIa, "instrucoes" | "exemplos
     REGRAS,
     `Informações da empresa:\n${config.instrucoes.trim() || "(nada cadastrado: transfira qualquer pergunta específica)"}`,
     config.exemplos.trim() && `Exemplos de conversas reais que deram certo. Imite o jeito de falar, sem copiar dados nem promessas:\n${config.exemplos.trim()}`,
-    formulario && `O que esta pessoa preencheu no formulário:\n${formulario}`,
+    formulario && `${lead?.origem === ORIGEM_AVAPRO ? "O que a Ademicon informou sobre esta pessoa" : "O que esta pessoa preencheu no formulário"}:\n${formulario}`,
     lead?.origem === "whatsapp" && "Esta pessoa chamou a equipe no WhatsApp por conta própria: não preencheu formulário nenhum.",
+    lead?.origem === ORIGEM_AVAPRO && "Este contato foi encaminhado pela Ademicon, a administradora: a pessoa demonstrou interesse em consórcio num canal da Ademicon e não preencheu o formulário da equipe.",
     `Agora é ${agoraEmBrasilia(agora)} (horário de Brasília).`,
   ].filter(Boolean).join("\n\n");
 }
@@ -331,21 +333,30 @@ export function erroDaPrimeiraMensagem(texto: string) {
 
 // Lead novo recebe a primeira mensagem sem esperar o consultor. É o texto da tela, sem passar pelo Gemini:
 // nada do lead sai do CRM nesse passo e a cota não é gasta. Quando ele responde, a IA continua.
+// Os leads do AvaPro (ligados e escritos na tela AvaPro) vão na frente dos das planilhas: têm prazo na Ademicon.
 export async function iniciarConversas(agora = new Date()) {
   const supa = db();
   const { data } = await supa.from("whatsapp_ia").select("*").eq("id", 1).maybeSingle();
   const config = data as ConfigIa | null;
-  if (!config?.primeiro_contato || !config.primeiro_contato_desde || config.modo === "desligada") return;
-  if (!dentroDoHorario(agora) || erroDaPrimeiraMensagem(config.primeira_mensagem ?? "")) return;
+  if (!config || config.modo === "desligada" || !dentroDoHorario(agora)) return;
 
-  const novos = supa.from("leads").select("id, nome, telefone").is("whatsapp_contato", null).eq("status", "lead")
-    .like("origem", "sheets:%")
-    .gte("created_at", config.primeiro_contato_desde)
-    .gte("criado_em", new Date(agora.getTime() - LEAD_RECENTE_H * 3_600_000).toISOString())
-    .order("created_at").limit(LOTE);
-  if (config.modo === "teste") novos.in("telefone", (config.numeros_teste ?? []).flatMap(variacoesCelular));
-  const { data: leads } = await novos;
-  if (!leads?.length) return;
+  const recentes = () => {
+    const q = supa.from("leads").select("id, nome, telefone").is("whatsapp_contato", null).eq("status", "lead")
+      .gte("criado_em", new Date(agora.getTime() - LEAD_RECENTE_H * 3_600_000).toISOString());
+    return config.modo === "teste" ? q.in("telefone", (config.numeros_teste ?? []).flatMap(variacoesCelular)) : q;
+  };
+  let leads: { id: string; nome: string; telefone: string | null }[] = [];
+  let primeira = "";
+  const doAvapro = await recentes().eq("origem", ORIGEM_AVAPRO).order("created_at").limit(LOTE);
+  if (doAvapro.data?.length) {
+    const texto = await primeiraMensagemDoAvapro(config.primeira_mensagem ?? "");
+    if (texto && !erroDaPrimeiraMensagem(texto)) [leads, primeira] = [doAvapro.data, texto];
+  }
+  if (!leads.length && config.primeiro_contato && config.primeiro_contato_desde && !erroDaPrimeiraMensagem(config.primeira_mensagem ?? "")) {
+    const dasPlanilhas = await recentes().like("origem", "sheets:%").gte("created_at", config.primeiro_contato_desde).order("created_at").limit(LOTE);
+    [leads, primeira] = [dasPlanilhas.data ?? [], config.primeira_mensagem ?? ""];
+  }
+  if (!leads.length) return;
 
   const { data: enviados, count } = await supa.from("leads").select("whatsapp_contato_em", { count: "exact" })
     .eq("whatsapp_contato", "enviado").gt("whatsapp_contato_em", new Date(agora.getTime() - 86_400_000).toISOString())
@@ -373,7 +384,7 @@ export async function iniciarConversas(agora = new Date()) {
       continue;
     }
     const { error } = await supa.from("whatsapp_mensagens").insert({
-      telefone, texto: colocarNome(config.primeira_mensagem!.trim(), lead.nome), lead_id: lead.id,
+      telefone, texto: colocarNome(primeira.trim(), lead.nome), lead_id: lead.id,
       direcao: "enviada", origem: "ia", status: "pendente",
     });
     if (error) throw new Error(error.message);

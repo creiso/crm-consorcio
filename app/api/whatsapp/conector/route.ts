@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/supabase";
+import { vigiarRobos } from "@/lib/avapro";
 import { atualizarConversas, criarLeadsDoWhatsapp, iniciarConversas, marcarLead, responderConversas } from "@/lib/ia";
 import { LIMITE_ENVIANDO_MIN, LIMITE_PENDENTE_MIN, conectorAutorizado, leadsDosTelefones } from "@/lib/whatsapp";
 
@@ -9,6 +10,10 @@ export const maxDuration = 60; // a resposta da IA é gerada dentro desta chamad
 type Recebida = { wa_id: string; telefone: string; texto: string; em: string; de_mim?: boolean; nome?: string | null };
 type Resultado = { id: string; ok: boolean; wa_id?: string; erro?: string };
 type Corpo = { estado?: string; qr?: string | null; numero?: string | null; aviso?: string | null; recebidas?: Recebida[]; resultados?: Resultado[] };
+
+// O conector chama a cada poucos segundos; os robôs do AvaPro só precisam ser conferidos de vez em quando.
+const VIGIA_AVAPRO_MS = 60_000;
+let vigiaAvaproEm = 0;
 
 // Rota principal do conector (autenticada pelo segredo dele, não por login).
 // Ele conta como está e o que chegou; a resposta traz o que ele precisa enviar.
@@ -62,6 +67,12 @@ export async function POST(req: Request) {
     .eq("status", "enviando").lt("enviando_em", minutosAtras(LIMITE_ENVIANDO_MIN));
   await supa.from("whatsapp_mensagens").update({ status: "expirada", erro: `ficou mais de ${LIMITE_PENDENTE_MIN} min na fila com o conector fora do ar` })
     .eq("status", "pendente").lt("criada_em", minutosAtras(LIMITE_PENDENTE_MIN));
+
+  // robô do AvaPro que parou de vigiar: o aviso entra na fila e sai nesta mesma chamada
+  if (agora.getTime() - vigiaAvaproEm > VIGIA_AVAPRO_MS) {
+    vigiaAvaproEm = agora.getTime();
+    await vigiarRobos(agora).catch((e) => console.error("Vigia do AvaPro:", e.message));
+  }
 
   // entrega a fila só com o WhatsApp conectado; "enviando" impede de sair duas vezes
   if (c.estado !== "conectado") return NextResponse.json({ enviar: [] });

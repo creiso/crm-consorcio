@@ -9,6 +9,8 @@ export async function middleware(req: NextRequest) {
   // Webhook do Apps Script e cron da Vercel autenticam por segredo próprio.
   if (pathname === "/api/sheets-sync" && !req.nextUrl.searchParams.has("id")) return NextResponse.next();
   if (pathname.startsWith("/api/whatsapp/conector")) return NextResponse.next();
+  // Robô do AvaPro (extensão do Chrome): também se autentica por segredo próprio.
+  if (pathname === "/api/avapro/robo") return NextResponse.next();
 
   let res = NextResponse.next({ request: req });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {

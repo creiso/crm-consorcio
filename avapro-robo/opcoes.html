@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Robô AvaPro · configuração</title>
+  <link rel="stylesheet" href="tela.css">
+</head>
+<body class="pagina">
+  <h1>Robô AvaPro</h1>
+  <p>Um robô para cada acesso do AvaPro: cada um no seu perfil do Chrome, com o login feito por uma pessoa.</p>
+
+  <form id="form">
+    <label>
+      Apelido deste acesso
+      <input id="nome" maxlength="60" placeholder="Acesso 1 · Maria" required>
+      <small>É como este robô aparece na tela AvaPro do CRM e nos avisos do WhatsApp.</small>
+    </label>
+    <label>
+      Endereço do CRM
+      <input id="crmUrl" type="url" placeholder="https://crm-consorcio-seven.vercel.app" required>
+    </label>
+    <label>
+      Segredo do robô
+      <input id="segredo" type="password" autocomplete="off">
+      <small id="notaSegredo">O mesmo valor de AVAPRO_ROBO_SECRET cadastrado na Vercel.</small>
+    </label>
+    <button id="salvar">Salvar e testar</button>
+  </form>
+
+  <div class="linha" style="display: block">
+    <div id="crm" class="estado aviso">⏳ Carregando…</div>
+    <div id="robo" class="estado aviso">⏳ Carregando…</div>
+  </div>
+  <p class="nota">A aba fixada do AvaPro é do robô: ele recarrega essa aba sozinho. Para trabalhar no AvaPro, abra outra aba. O robô nunca digita senha: se o login cair, ele avisa e espera alguém entrar.</p>
+
+  <script src="tela.js"></script>
+  <script src="opcoes.js"></script>
+</body>
+</html>
