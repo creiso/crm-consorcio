@@ -29,6 +29,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <div className="nav-links">
               {lider && <Link href="/">Dashboard</Link>}
               <Link href="/kanban">Kanban</Link>
+              {/* o admin liga o dele em Meu perfil; a aba WhatsApp dele é a do chip */}
+              {!admin && <Link href="/meu-whatsapp">Meu WhatsApp</Link>}
               {lider && <Link href="/placar">Placar</Link>}
               {admin && <Link href="/importar">Planilhas</Link>}
               {admin && (

@@ -108,7 +108,7 @@ export default function Whatsapp() {
 
           <h3 style={{ margin: "8px 0 0" }}>WhatsApp dos consultores</h3>
           {!s?.consultores?.length
-            ? <small style={{ color: "var(--muted)" }}>Nenhum consultor ligou o próprio WhatsApp ainda. Cada um liga o seu em Meu perfil.</small>
+            ? <small style={{ color: "var(--muted)" }}>Nenhum consultor ligou o próprio WhatsApp ainda. Cada um liga o seu na aba Meu WhatsApp.</small>
             : s.consultores.map((c) => (
               <div key={c.id} className="wa-consultor">
                 <div style={{ minWidth: 0 }}>
@@ -121,7 +121,7 @@ export default function Whatsapp() {
               </div>
             ))}
           <small style={{ color: "var(--muted)" }}>
-            Cada consultor escolhe em Meu perfil com quem a IA fala no WhatsApp dele: só com os leads dele (as outras conversas do celular
+            Cada consultor escolhe na aba Meu WhatsApp com quem a IA fala no WhatsApp dele: só com os leads dele (as outras conversas do celular
             não entram no CRM) ou com todos os contatos (quem chamar e ainda não for lead vira lead dele).
           </small>
         </div>

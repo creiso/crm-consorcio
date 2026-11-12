@@ -25,7 +25,8 @@ const telefoneLegivel = (n?: string | null) => {
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n ?? "";
 };
 
-export default function MeuWhatsapp() {
+// semTitulo: na aba Meu WhatsApp o título já está na página
+export default function MeuWhatsapp({ semTitulo = false }: { semTitulo?: boolean }) {
   const [s, setS] = useState<Situacao | null>(null);
   const [imagemQr, setImagemQr] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -71,11 +72,12 @@ export default function MeuWhatsapp() {
     load();
   }
 
-  if (!s || s.sqlFaltando) return null;
+  if (!s) return semTitulo ? <small style={{ color: "var(--muted)" }}>Carregando…</small> : null;
+  if (s.sqlFaltando) return semTitulo ? <small style={{ color: "var(--muted)" }}>O admin ainda precisa ativar esta opção (SQL 022).</small> : null;
   const paraTodos = s.iaPara === "todos";
   return (
     <section className="meu-wa">
-      <div className="det-label">Meu WhatsApp no CRM</div>
+      {!semTitulo && <div className="det-label">Meu WhatsApp no CRM</div>}
       {s.situacao === "desligado" && (
         <>
           <p>Conecte o seu WhatsApp para a IA mandar a primeira mensagem e responder os seus leads pelo seu número. Só as conversas com os seus leads entram no CRM.</p>
