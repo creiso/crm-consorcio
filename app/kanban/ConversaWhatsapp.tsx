@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Mensagem = { id: string; direcao: "recebida" | "enviada"; origem: string; texto: string; status: string; erro: string | null; criada_em: string };
+type Mensagem = { id: string; direcao: "recebida" | "enviada"; origem: string; texto: string; status: string; erro: string | null; criada_em: string; conexao_id?: number };
 type Dados = {
   sqlFaltando?: boolean; semTelefone?: boolean;
   conversa?: { ia_pausada: boolean; motivo: string | null; aguardando_ia: boolean } | null;
   mensagens?: Mensagem[];
+  numeros?: Record<string, string> | null; // nome de cada número (chip e WhatsApp dos consultores), quando há mais de um
+  numeroDaResposta?: number;
 };
 
 const ATUALIZA_MS = 5000;
@@ -15,7 +17,7 @@ const hora = (iso: string) => new Date(iso).toLocaleString("pt-BR", {
   timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
-// Conversa do lead no WhatsApp do chip: o que a IA disse, resposta do consultor e passagem de bastão.
+// Conversa do lead no WhatsApp (chip da empresa ou o do consultor): o que a IA disse, resposta do consultor e passagem de bastão.
 export default function ConversaWhatsapp({ leadId, status, motivo }: { leadId: string; status?: string | null; motivo?: string | null }) {
   const [d, setD] = useState<Dados | null>(null);
   const [texto, setTexto] = useState("");
@@ -59,6 +61,8 @@ export default function ConversaWhatsapp({ leadId, status, motivo }: { leadId: s
   if (!d || d.sqlFaltando || d.semTelefone) return null;
   const pausada = !!d.conversa?.ia_pausada;
   const temConversa = total > 0 || !!d.conversa;
+  const nomeDoNumero = (id?: number) => (d.numeros ? d.numeros[String(id ?? 1)] : null);
+  const resposta = nomeDoNumero(d.numeroDaResposta);
 
   return (
     <section style={{ display: "grid", gap: 8 }}>
@@ -90,6 +94,7 @@ export default function ConversaWhatsapp({ leadId, status, motivo }: { leadId: s
             <div key={m.id} className={`wa-msg ${m.direcao}`}>
               <small>
                 {m.direcao === "recebida" ? "Cliente" : AUTOR[m.origem] ?? "Equipe"} · {hora(m.criada_em)}
+                {nomeDoNumero(m.conexao_id) ? ` · ${nomeDoNumero(m.conexao_id)}` : ""}
                 {STATUS[m.status] ? ` · ${STATUS[m.status]}` : ""}
               </small>
               <div>{m.texto}</div>
@@ -100,7 +105,7 @@ export default function ConversaWhatsapp({ leadId, status, motivo }: { leadId: s
       )}
 
       <form onSubmit={enviar} style={{ display: "grid", gap: 6 }}>
-        <textarea rows={2} placeholder="Responder pelo número do CRM (a IA para nesta conversa)" value={texto} onChange={(e) => setTexto(e.target.value)} required />
+        <textarea rows={2} placeholder={`Responder pelo ${resposta ?? "número do CRM"} (a IA para nesta conversa)`} value={texto} onChange={(e) => setTexto(e.target.value)} required />
         {erro && <small style={{ color: "#b4232c" }}>{erro}</small>}
         <div><button className="btn" disabled={ocupado}>Enviar</button></div>
       </form>

@@ -1,4 +1,5 @@
-import { db } from "./supabase";
+import { db, STATUSES } from "./supabase";
+import { diasAteFechar } from "./cotas";
 
 // Números do dashboard e do placar, sempre no horário de Brasília.
 // Brasília é UTC-3 o ano todo (sem horário de verão desde 2019).
@@ -32,7 +33,7 @@ export function nomeMes(mes: string, curto = false) {
 }
 
 export type VendaPainel = {
-  id: string; valor: number; tipo: string; grupo: string | null; cota: string | null;
+  id: string; lead_id: string; valor: number; tipo: string; grupo: string | null; cota: string | null;
   pagamento: "aguardando" | "concluido" | "cancelado"; created_at: string; vendedor_id: string; equipe_id: string | null;
   leads: { nome: string } | null; vendedores: { nome: string; foto_url: string | null } | null;
 };
@@ -40,7 +41,7 @@ export type VendaPainel = {
 // equipeId limita às vendas de uma equipe (coordenador, ou admin filtrando)
 export async function vendasEntre(inicio: Date, fim: Date, equipeId?: string | null) {
   const q = db().from("vendas")
-    .select("id, valor, tipo, grupo, cota, pagamento, created_at, vendedor_id, equipe_id, leads(nome), vendedores(nome, foto_url)")
+    .select("id, lead_id, valor, tipo, grupo, cota, pagamento, created_at, vendedor_id, equipe_id, leads(nome), vendedores(nome, foto_url)")
     .gte("created_at", inicio.toISOString()).lt("created_at", fim.toISOString())
     .order("created_at", { ascending: false });
   if (equipeId) q.eq("equipe_id", equipeId);
@@ -96,6 +97,42 @@ export async function rankingEquipes(vendas: VendaPainel[]): Promise<LinhaEquipe
     e.qtd += 1;
   }
   return [...mapa.values()].sort((a, b) => b.total - a.total || b.qtd - a.qtd || a.nome.localeCompare(b.nome));
+}
+
+// Leads descartados no período, por motivo (mais comuns primeiro). null = SQL 019 ainda não rodou.
+export type LinhaDescarte = { id: string | null; qtd: number };
+export async function descartesPorMotivo(inicio: Date, fim: Date, equipeId: string | null): Promise<LinhaDescarte[] | null> {
+  const q = db().from("leads").select("motivo_descarte").eq("status", "descarte")
+    .gte("descartado_em", inicio.toISOString()).lt("descartado_em", fim.toISOString()).limit(10000);
+  if (equipeId) q.eq("equipe_id", equipeId);
+  const { data, error } = await q;
+  if (error) return null;
+  const contagem = new Map<string | null, number>();
+  for (const l of data ?? []) contagem.set(l.motivo_descarte ?? null, (contagem.get(l.motivo_descarte ?? null) ?? 0) + 1);
+  return [...contagem].map(([id, qtd]) => ({ id, qtd })).sort((a, b) => b.qtd - a.qtd || (a.id === null ? 1 : b.id === null ? -1 : 0));
+}
+
+// Tempo de fechamento: média de dias entre o dia em que o lead chegou e o dia em que fechou,
+// dos leads que fecharam no período. null = SQL 021 ainda não rodou.
+export type TempoFechamento = { media: number | null; qtd: number };
+export async function tempoFechamento(inicio: Date, fim: Date, equipeId: string | null): Promise<TempoFechamento | null> {
+  const q = db().from("leads").select("criado_em, fechado_em")
+    .gte("fechado_em", inicio.toISOString()).lt("fechado_em", fim.toISOString()).neq("status", "descarte").limit(10000);
+  if (equipeId) q.eq("equipe_id", equipeId);
+  const { data, error } = await q;
+  if (error) return null;
+  const dias = (data ?? []).map((l) => diasAteFechar(l.criado_em, l.fechado_em));
+  return { media: dias.length ? dias.reduce((s, d) => s + d, 0) / dias.length : null, qtd: dias.length };
+}
+
+// Quantos leads estão agora em cada etapa do Kanban (todos, não só os do mês).
+export async function leadsPorEtapaAgora(equipeId: string | null) {
+  return Promise.all(STATUSES.map(async (s) => {
+    const q = db().from("leads").select("id", { count: "exact", head: true }).eq("status", s.id);
+    if (equipeId) q.eq("equipe_id", equipeId);
+    const { count } = await q;
+    return { id: s.id as string, label: s.label as string, qtd: count ?? 0 };
+  }));
 }
 
 // Valores compactos para eixos e telas grandes: R$ 250 mil, R$ 1,2 mi.

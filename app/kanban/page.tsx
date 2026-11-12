@@ -4,7 +4,9 @@ import { STATUSES, LeadStatus, brl } from "@/lib/supabase";
 import Avatar from "../Avatar";
 import { textoFormulario } from "@/lib/texto";
 import { MAX_OBS_DESCARTE, MOTIVOS_DESCARTE, nomeDoMotivo } from "@/lib/descarte";
+import { diasAteFechar, textoDias } from "@/lib/cotas";
 import ConversaWhatsapp from "./ConversaWhatsapp";
+import { CotasDoLead, PagamentoModal } from "./Cotas";
 
 type Lead = {
   id: string; nome: string; telefone: string | null; email: string | null; cidade: string | null;
@@ -17,6 +19,7 @@ type Lead = {
   reuniao_em?: string | null; reuniao_status?: "agendada" | "feita" | "nao_compareceu" | null; reuniao_remarcacoes?: number | null;
   whatsapp_status?: string | null; whatsapp_motivo?: string | null;
   motivo_descarte?: string | null; descarte_obs?: string | null;
+  fechado_em?: string | null; pago_em?: string | null;
   dados_extras: Record<string, unknown> | null;
 };
 type CorpoReuniao = { status?: "reuniao"; reuniao: { acao: "agendar" | "feita" | "nao_compareceu"; em?: string } };
@@ -70,6 +73,8 @@ function falta(iso: string) {
   return `em ${Math.round(min / 1440)} dias`;
 }
 const reuniaoPassou = (l: Lead) => !!l.reuniao_em && new Date(l.reuniao_em).getTime() <= Date.now();
+const fechou = (l: Lead) => !!l.fechado_em && (l.status === "fechamento" || l.status === "pago");
+const diaCurto = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
 
 // Selo da reunião no card e no painel. Depois do horário liberam "feita" e "não apareceu".
 function SeloReuniao({ lead, onFeita, onNaoVeio, onRemarcar }: {
@@ -110,11 +115,11 @@ export default function Kanban() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
   const [over, setOver] = useState<string | null>(null);
-  const [vendaLead, setVendaLead] = useState<Lead | null>(null);
+  const [pagamentoLead, setPagamentoLead] = useState<Lead | null>(null);
   const [reuniaoLead, setReuniaoLead] = useState<{ lead: Lead; modo: "agendar" | "nao_compareceu" } | null>(null);
   const [descarteLead, setDescarteLead] = useState<Lead | null>(null);
   const [aviso, setAviso] = useState("");
-  const [faltaSqlReuniao, setFaltaSqlReuniao] = useState(false);
+  const [colunasComErro, setColunasComErro] = useState<string[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [papel, setPapel] = useState<string>("vendedor");
@@ -152,7 +157,7 @@ export default function Kanban() {
     if (topo && (!maisRecente.current || topo > maisRecente.current)) maisRecente.current = topo;
     setLeads(lista);
     setTotais(r.totais ?? {});
-    setFaltaSqlReuniao((r.colunasComErro ?? []).includes("reuniao"));
+    setColunasComErro(r.colunasComErro ?? []);
     setVendedores(r.vendedores ?? []);
     setEquipes(r.equipes ?? []);
     setPapel(r.perfil?.papel ?? "vendedor");
@@ -192,7 +197,7 @@ export default function Kanban() {
   function mover(id: string, status: LeadStatus) {
     const lead = leads.find((l) => l.id === id);
     if (!lead || lead.status === status) return;
-    if (status === "venda") return setVendaLead(lead);
+    if (status === "pago") return setPagamentoLead(lead); // pede as cotas
     if (status === "reuniao") return setReuniaoLead({ lead, modo: "agendar" }); // pede data e horário
     if (status === "descarte") return setDescarteLead(lead); // pede o motivo
     patch(id, { status });
@@ -245,7 +250,10 @@ export default function Kanban() {
             </select>
           )}
           <span className="ao-vivo"><i /> ao vivo</span>
-          {faltaSqlReuniao && papel === "admin" && (
+          {papel === "admin" && ["proposta", "fechamento", "pago"].some((s) => colunasComErro.includes(s)) && (
+            <span className="pill-aviso">⚠ Rode o SQL 021_etapas_e_cotas.sql no Supabase para ativar as etapas novas</span>
+          )}
+          {papel === "admin" && colunasComErro.includes("reuniao") && (
             <span className="pill-aviso">⚠ Rode o SQL 009_reuniao.sql no Supabase para ativar a coluna Reunião agendada</span>
           )}
         </div>
@@ -286,6 +294,7 @@ export default function Kanban() {
                       {rendaLead && <div className="lead-valor"><span className="lead-rotulo">Renda</span> {rendaLead}</div>}
                       {l.cidade && <small>📍 {l.cidade}</small>}
                       {l.status === "descarte" && nomeDoMotivo(l.motivo_descarte) && <span className="chip-descarte">{nomeDoMotivo(l.motivo_descarte)}</span>}
+                      {fechou(l) && <span className="chip-fechou" title="Do dia em que o lead chegou até o fechamento">⏱ Fechou em {textoDias(diasAteFechar(criadoEm(l), l.fechado_em!))}</span>}
                       {l.status === "reuniao" && (
                         <SeloReuniao lead={l} onFeita={() => reuniaoFeita(l)}
                           onNaoVeio={() => setReuniaoLead({ lead: l, modo: "nao_compareceu" })}
@@ -323,6 +332,7 @@ export default function Kanban() {
           onReuniao={(modo) => setReuniaoLead({ lead: leadAberto, modo })}
           onReuniaoFeita={() => reuniaoFeita(leadAberto)}
           onDescarte={() => setDescarteLead(leadAberto)}
+          onPagamento={() => setPagamentoLead(leadAberto)}
           salvar={(corpo) => salvarLead(leadAberto.id, corpo)}
         />
       )}
@@ -343,8 +353,9 @@ export default function Kanban() {
           }} />
       )}
       {aviso && <div className="aviso-flutuante" role="status">{aviso}</div>}
-      {vendaLead && (
-        <VendaModal lead={vendaLead} vendedores={vendedores} onClose={() => setVendaLead(null)} onSaved={() => { setVendaLead(null); load(); }} />
+      {pagamentoLead && (
+        <PagamentoModal lead={pagamentoLead} vendedores={vendedores} escolheConsultor={lider}
+          onClose={() => setPagamentoLead(null)} onSaved={() => { setPagamentoLead(null); load(); }} />
       )}
     </>
   );
@@ -352,11 +363,11 @@ export default function Kanban() {
 
 // Painel lateral com os dados do lead.
 // Admin e coordenador (líderes) trocam o vendedor; o coordenador só recebe a lista da equipe dele.
-function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, onStatus, onVendedor, onReuniao, onReuniaoFeita, onDescarte, salvar }: {
+function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, onStatus, onVendedor, onReuniao, onReuniaoFeita, onDescarte, onPagamento, salvar }: {
   lead: Lead; lider: boolean; mostrarEquipe: boolean; vendedores: Vendedor[]; nomeEquipe: (id?: string | null) => string | undefined;
   onClose: () => void; onStatus: (s: LeadStatus) => void; onVendedor: (id: string) => void;
   onReuniao: (modo: "agendar" | "nao_compareceu") => void; onReuniaoFeita: () => void;
-  onDescarte: () => void; salvar: (corpo: Record<string, unknown>) => Promise<string | null>;
+  onDescarte: () => void; onPagamento: () => void; salvar: (corpo: Record<string, unknown>) => Promise<string | null>;
 }) {
   const [editando, setEditando] = useState(false);
   const wa = whatsapp(lead.telefone);
@@ -422,6 +433,20 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
           </section>
         )}
 
+        {fechou(lead) && (
+          <section>
+            <div className="det-label" style={{ marginBottom: 4 }}>Fechamento</div>
+            {linha("Chegou em", diaCurto(criadoEm(lead).toISOString()))}
+            {linha("Fechou em", diaCurto(lead.fechado_em!))}
+            {linha("Tempo até o fechamento", textoDias(diasAteFechar(criadoEm(lead), lead.fechado_em!)))}
+            {lead.pago_em && lead.status === "pago" && linha("1ª parcela paga em", diaCurto(lead.pago_em))}
+          </section>
+        )}
+
+        {(lead.status === "fechamento" || lead.status === "pago") && (
+          <CotasDoLead leadId={lead.id} pago={lead.status === "pago"} atualizadoEm={lead.updated_at} onEditar={onPagamento} />
+        )}
+
         {lead.reuniao_em && lead.reuniao_status && (
           <section>
             <div className="det-label" style={{ marginBottom: 6 }}>Reunião</div>
@@ -479,49 +504,6 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
           </details>
         )}
       </aside>
-    </div>
-  );
-}
-
-function VendaModal({ lead, vendedores, onClose, onSaved }: {
-  lead: Lead; vendedores: Vendedor[]; onClose: () => void; onSaved: () => void;
-}) {
-  const [f, setF] = useState({ vendedor_id: lead.vendedor_id ?? (vendedores.length === 1 ? vendedores[0].id : ""), valor: String(lead.valor_pretendido ?? ""), tipo: "imovel", grupo: "", cota: "" });
-  const [erro, setErro] = useState("");
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-
-  async function salvar() {
-    const r = await fetch("/api/vendas", {
-      method: "POST",
-      body: JSON.stringify({ ...f, lead_id: lead.id, valor: Number(f.valor.replace(/\./g, "").replace(",", ".")) }),
-    });
-    if (r.ok) onSaved(); else setErro((await r.json()).error);
-  }
-
-  return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ margin: 0 }}>Registrar venda — {lead.nome}</h3>
-        <select value={f.vendedor_id} onChange={set("vendedor_id")}>
-          <option value="">Consultor que realizou…</option>
-          {vendedores.map((v) => <option key={v.id} value={v.id}>{v.nome}</option>)}
-        </select>
-        <input placeholder="Valor do consórcio (ex: 100000,00)" value={f.valor} onChange={set("valor")} />
-        <select value={f.tipo} onChange={set("tipo")}>
-          <option value="imovel">Imóvel</option>
-          <option value="automovel">Automóvel</option>
-          <option value="servicos">Serviços</option>
-        </select>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input placeholder="Grupo" value={f.grupo} onChange={set("grupo")} />
-          <input placeholder="Cota" value={f.cota} onChange={set("cota")} />
-        </div>
-        {erro && <small style={{ color: "#e3262f" }}>{erro}</small>}
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-          <button className="btn secondary" onClick={onClose}>Cancelar</button>
-          <button className="btn" onClick={salvar}>Salvar venda</button>
-        </div>
-      </div>
     </div>
   );
 }

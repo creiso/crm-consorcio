@@ -3,7 +3,7 @@ import { ORIGEM_AVAPRO, primeiraMensagemDoAvapro } from "./avapro";
 import { colocarNome, esconderDados, trocarNomes } from "./dadosPessoais";
 import { rodarRoleta } from "./leads";
 import { textoFormulario } from "./texto";
-import { chaveConversa, telefoneWhatsapp, variacoesCelular } from "./whatsapp";
+import { CHIP, chaveConversa, chaveDaConversa, conexaoNoAr, lerConexoes, telefoneWhatsapp, variacoesCelular } from "./whatsapp";
 
 // IA que responde no WhatsApp, pelo Gemini. Roda dentro da chamada do conector ao CRM: como ele faz
 // uma chamada por vez, duas respostas nunca são geradas ao mesmo tempo.
@@ -22,9 +22,10 @@ const PRAZO_GEMINI_MS = 15_000;
 const TEMPO_MAX_MS = 20_000;        // a chamada do conector não pode ficar presa aqui
 const HISTORICO = 30;
 const LOTE = 10;
-const ETAPAS_DA_IA = ["lead", "atendimento", "quente", "frio"]; // reunião, venda e descarte ficam com o consultor
-const CAMPOS_LEAD = "id, nome, status, origem, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
+const ETAPAS_DA_IA = ["lead", "atendimento"]; // da reunião em diante (e no descarte) fica com o consultor
+const CAMPOS_LEAD = "id, nome, status, origem, vendedor_id, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
 const LEAD_NOVO_DIAS = 7;           // quem chamou há mais tempo que isso (conector desligado) não vira lead
+const NUMERO_DESLIGADO_MS = 10 * 60_000; // WhatsApp do consultor fora do ar por mais que isso: a conversa vai para ele
 
 // Primeira mensagem para lead novo: é a forma de uso que mais arrisca bloqueio do chip, por isso os limites.
 const HORA_INICIO = 8;              // lead que chega fora do horário recebe a partir daqui
@@ -42,11 +43,14 @@ export type ConfigIa = {
 export type Conversa = {
   chave: string; telefone: string; lead_id: string | null; ultima_recebida_em: string | null;
   aguardando_ia: boolean; tentativas_ia: number; ia_pausada: boolean; motivo: string | null; pausada_em: string | null;
+  conexao_id?: number; // por qual número (SQL 022); sem ele, o chip
 };
 type LeadIa = {
-  id: string; nome: string; status: string; origem?: string | null; interesse: string | null; valor_pretendido: number | null;
+  id: string; nome: string; status: string; origem?: string | null; vendedor_id?: string | null; interesse: string | null; valor_pretendido: number | null;
   valor_consorcio: string | null; conhece_consorcio: string | null;
 };
+// Coluna da conexão só quando não é o chip: assim o mesmo código funciona antes do SQL 022.
+const daConexao = (conexao: number | undefined) => (conexao && conexao !== CHIP ? { conexao_id: conexao } : {});
 export type TurnoIa = { de: "cliente" | "equipe"; texto: string };
 export type RespostaIa = { resposta: string; transferir: boolean; motivo: string };
 
@@ -186,13 +190,15 @@ export async function simularResposta(turnos: TurnoIa[], agora = new Date()) {
 }
 
 // null = a IA pode responder; senão, por que esta mensagem fica com o consultor.
-export function motivoSemIa(config: ConfigIa, conversa: Conversa, lead: Pick<LeadIa, "status"> | null, agora: Date) {
+// donoDoNumero: no WhatsApp de um consultor, a IA só conversa com os leads dele.
+export function motivoSemIa(config: ConfigIa, conversa: Conversa, lead: Pick<LeadIa, "status" | "vendedor_id"> | null, agora: Date, donoDoNumero: string | null = null) {
   if (config.modo === "desligada") return "IA desligada";
   if (conversa.ia_pausada) return "IA pausada nesta conversa";
-  const teste = (config.numeros_teste ?? []).some((n) => chaveConversa(n) === conversa.chave);
+  const teste = (config.numeros_teste ?? []).some((n) => chaveConversa(n) === chaveConversa(conversa.telefone));
   if (!teste) {
     if (config.modo === "teste") return "IA só para os números de teste";
     if (!lead) return "Número que não é lead";
+    if (donoDoNumero && lead.vendedor_id !== donoDoNumero) return "Lead de outro consultor";
     if (!ETAPAS_DA_IA.includes(lead.status)) return "Lead em etapa com o consultor";
   }
   const idade = agora.getTime() - new Date(conversa.ultima_recebida_em ?? 0).getTime();
@@ -214,12 +220,12 @@ async function paraConsultor(conversa: Conversa, motivo: string | null, pausar: 
 }
 
 // Devolve false quando o Gemini está fora: não adianta tentar as outras conversas agora.
-async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date) {
+async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date, donoDoNumero: string | null = null) {
   const supa = db();
   const lead = conversa.lead_id
     ? ((await supa.from("leads").select(CAMPOS_LEAD).eq("id", conversa.lead_id).maybeSingle()).data as LeadIa | null)
     : null;
-  if (motivoSemIa(config, conversa, lead, agora)) {
+  if (motivoSemIa(config, conversa, lead, agora, donoDoNumero)) {
     await paraConsultor(conversa, null, false, agora);
     return true;
   }
@@ -238,10 +244,13 @@ async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date) {
     return true;
   }
 
-  // na ordem em que o CRM ficou sabendo: mensagem que cruzou com a resposta da IA vem depois dela e ainda será respondida
-  const { data: ultimas } = await supa.from("whatsapp_mensagens").select("direcao, texto")
+  // na ordem em que o CRM ficou sabendo: mensagem que cruzou com a resposta da IA vem depois dela e ainda será respondida.
+  // Só o que foi falado neste número: a conversa com o chip e com o consultor são separadas.
+  const historico = supa.from("whatsapp_mensagens").select("direcao, texto")
     .in("telefone", telefones).not("status", "in", "(falhou,expirada)")
     .order("registrada_em", { ascending: false }).order("criada_em", { ascending: false }).limit(HISTORICO);
+  if (conversa.conexao_id !== undefined) historico.eq("conexao_id", conversa.conexao_id);
+  const { data: ultimas } = await historico;
   const turnos: TurnoIa[] = (ultimas ?? []).reverse().map((m) => ({ de: m.direcao === "recebida" ? "cliente" : "equipe", texto: m.texto }));
   if (turnos[turnos.length - 1]?.de !== "cliente") {
     await supa.from("whatsapp_conversas").update({ aguardando_ia: false, tentativas_ia: 0 }).eq("chave", conversa.chave);
@@ -283,7 +292,7 @@ async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date) {
   if (texto) {
     const { error } = await supa.from("whatsapp_mensagens").insert({
       telefone: conversa.telefone, texto, lead_id: conversa.lead_id,
-      direcao: "enviada", origem: "ia", status: "pendente",
+      direcao: "enviada", origem: "ia", status: "pendente", ...daConexao(conversa.conexao_id),
     });
     if (error) throw new Error(error.message);
   }
@@ -298,20 +307,35 @@ async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date) {
 
 // Trata as conversas com mensagem nova; a resposta sai na mesma chamada do conector.
 // Devolve em quantos ms a próxima fica pronta, para o conector chamar de novo na hora certa.
-export async function responderConversas(agora = new Date()) {
+// conectadas: números no ar agora. Conversa de um número desligado espera ele voltar (ou vira "mensagem antiga").
+export async function responderConversas(agora = new Date(), conectadas: Set<number> = new Set([CHIP])) {
   const supa = db();
-  const { data } = await supa.from("whatsapp_conversas").select("*").eq("aguardando_ia", true).order("ultima_recebida_em").limit(LOTE);
-  const aguardando = (data ?? []) as Conversa[];
+  const { data } = await supa.from("whatsapp_conversas").select("*").eq("aguardando_ia", true).order("ultima_recebida_em").limit(LOTE * 5);
+  const todas = (data ?? []) as Conversa[];
+  // WhatsApp do consultor desligado há um tempo: a conversa fica com ele, sem a IA (o card avisa)
+  for (const c of todas) {
+    const conexao = c.conexao_id ?? CHIP;
+    if (conexao !== CHIP && !conectadas.has(conexao) && agora.getTime() - new Date(c.ultima_recebida_em ?? 0).getTime() > NUMERO_DESLIGADO_MS)
+      await paraConsultor(c, "O WhatsApp do consultor estava desligado quando o cliente escreveu", false, agora);
+  }
+  const aguardando = todas.filter((c) => conectadas.has(c.conexao_id ?? CHIP)).slice(0, LOTE);
   if (!aguardando.length) return null;
   const prontaEm = (c: Conversa) => new Date(c.ultima_recebida_em ?? 0).getTime() + ESPERA_MS;
   const fila = aguardando.filter((c) => prontaEm(c) <= agora.getTime());
   if (fila.length) {
     const { data: config } = await supa.from("whatsapp_ia").select("*").eq("id", 1).maybeSingle();
     if (!config) return null;
+    // de quem é cada número (o chip não tem dono)
+    const donos = new Map<number, string | null>();
+    if (fila.some((c) => (c.conexao_id ?? CHIP) !== CHIP))
+      for (const c of (await lerConexoes()).conexoes) donos.set(c.id, c.id === CHIP ? null : c.vendedor_id);
     const inicio = Date.now();
     for (const conversa of fila) {
       if (Date.now() - inicio > TEMPO_MAX_MS) break;
-      if (!(await responderUma(conversa, config as ConfigIa, agora))) break;
+      const conexao = conversa.conexao_id ?? CHIP;
+      // número de consultor sem dono (o consultor saiu do CRM): fica com a equipe
+      const dono = conexao === CHIP ? null : donos.get(conexao) ?? "sem dono";
+      if (!(await responderUma(conversa, config as ConfigIa, agora, dono))) break;
     }
   }
   const proxima = aguardando.find((c) => prontaEm(c) > agora.getTime());
@@ -334,18 +358,19 @@ export function erroDaPrimeiraMensagem(texto: string) {
 // Lead novo recebe a primeira mensagem sem esperar o consultor. É o texto da tela, sem passar pelo Gemini:
 // nada do lead sai do CRM nesse passo e a cota não é gasta. Quando ele responde, a IA continua.
 // Os leads do AvaPro (ligados e escritos na tela AvaPro) vão na frente dos das planilhas: têm prazo na Ademicon.
-export async function iniciarConversas(agora = new Date()) {
+// Sai pelo WhatsApp do consultor do lead quando ele está no ar; senão, pelo chip.
+export async function iniciarConversas(agora = new Date(), conectadas: Set<number> = new Set([CHIP])) {
   const supa = db();
   const { data } = await supa.from("whatsapp_ia").select("*").eq("id", 1).maybeSingle();
   const config = data as ConfigIa | null;
   if (!config || config.modo === "desligada" || !dentroDoHorario(agora)) return;
 
   const recentes = () => {
-    const q = supa.from("leads").select("id, nome, telefone").is("whatsapp_contato", null).eq("status", "lead")
+    const q = supa.from("leads").select("id, nome, telefone, vendedor_id").is("whatsapp_contato", null).eq("status", "lead")
       .gte("criado_em", new Date(agora.getTime() - LEAD_RECENTE_H * 3_600_000).toISOString());
     return config.modo === "teste" ? q.in("telefone", (config.numeros_teste ?? []).flatMap(variacoesCelular)) : q;
   };
-  let leads: { id: string; nome: string; telefone: string | null }[] = [];
+  let leads: { id: string; nome: string; telefone: string | null; vendedor_id?: string | null }[] = [];
   let primeira = "";
   const doAvapro = await recentes().eq("origem", ORIGEM_AVAPRO).order("created_at").limit(LOTE);
   if (doAvapro.data?.length) {
@@ -365,6 +390,11 @@ export async function iniciarConversas(agora = new Date()) {
   const ultimo = enviados?.[0]?.whatsapp_contato_em;
   if (ultimo && agora.getTime() - new Date(ultimo).getTime() < ESPACO_PRIMEIRA_MS) return;
 
+  // número de cada consultor que está no ar agora
+  const numeroDoConsultor = new Map<string, number>();
+  if ([...conectadas].some((id) => id !== CHIP))
+    for (const c of (await lerConexoes()).conexoes) if (c.id !== CHIP && c.vendedor_id && conectadas.has(c.id)) numeroDoConsultor.set(c.vendedor_id, c.id);
+
   for (const lead of leads) {
     const marcar = (whatsapp_contato: string, extras = {}) =>
       supa.from("leads").update({ whatsapp_contato, whatsapp_contato_em: agora.toISOString(), ...extras }).eq("id", lead.id);
@@ -373,28 +403,30 @@ export async function iniciarConversas(agora = new Date()) {
       await marcar("ignorado");
       continue;
     }
-    // quem já falou com o chip não recebe um "oi, vi seu formulário"
-    const chave = chaveConversa(telefone);
+    const conexao = (lead.vendedor_id && numeroDoConsultor.get(lead.vendedor_id)) || (conectadas.has(CHIP) ? CHIP : null);
+    if (!conexao) continue; // nenhum número no ar para este lead agora: espera
+    // quem já falou com o chip ou com o consultor não recebe um "oi, vi seu formulário"
+    const chave = chaveDaConversa(telefone, conexao);
     const [conversa, mensagens] = await Promise.all([
-      supa.from("whatsapp_conversas").select("chave").eq("chave", chave).maybeSingle(),
+      supa.from("whatsapp_conversas").select("chave").in("chave", [...new Set([chaveConversa(telefone), chave])]).limit(1),
       supa.from("whatsapp_mensagens").select("id", { count: "exact", head: true }).in("telefone", variacoesCelular(telefone)),
     ]);
-    if (conversa.data || mensagens.count) {
+    if (conversa.data?.length || mensagens.count) {
       await marcar("ignorado");
       continue;
     }
     const { error } = await supa.from("whatsapp_mensagens").insert({
       telefone, texto: colocarNome(primeira.trim(), lead.nome), lead_id: lead.id,
-      direcao: "enviada", origem: "ia", status: "pendente",
+      direcao: "enviada", origem: "ia", status: "pendente", ...daConexao(conexao),
     });
     if (error) throw new Error(error.message);
-    await supa.from("whatsapp_conversas").upsert({ chave, telefone, lead_id: lead.id }, { onConflict: "chave" });
+    await supa.from("whatsapp_conversas").upsert({ chave, telefone, lead_id: lead.id, ...daConexao(conexao) }, { onConflict: "chave" });
     await marcar("enviado", { whatsapp_status: "ia", whatsapp_motivo: null });
     return; // um por chamada: o próximo só depois do intervalo
   }
 }
 
-type Recebida = { telefone: string; em: string; de_mim?: boolean; nome?: string | null };
+type Recebida = { telefone: string; em: string; de_mim?: boolean; nome?: string | null; conexao?: number };
 
 // O WhatsApp ainda conhece muito celular antigo sem o 9: no lead fica o número como se disca hoje.
 export function comNoveDigitos(tel: string) {
@@ -403,7 +435,7 @@ export function comNoveDigitos(tel: string) {
 
 // Nome do perfil do WhatsApp sem caracteres invisíveis. Sem pelo menos duas letras ("." ou só emoji), vale o telefone.
 export function nomeDoContato(perfil: string | null | undefined, tel: string) {
-  const limpo = String(perfil ?? "").replace(/[\p{Cc}​‌‎‏‪-‮⁦-⁩﻿]/gu, "").replace(/\s+/g, " ").trim();
+  const limpo = String(perfil ?? "").replace(/[\p{Cc}\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/gu, "").replace(/\s+/g, " ").trim();
   const nome = Array.from(limpo).slice(0, 120).join("").trim();
   if ((nome.match(/\p{L}/gu)?.length ?? 0) >= 2) return nome;
   const partes = tel.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
@@ -458,14 +490,14 @@ export async function criarLeadsDoWhatsapp(recebidas: Recebida[], leads: Map<str
   }
 }
 
-// Atualiza a situação de cada conversa com o que acabou de chegar. Mensagem digitada no celular do chip
-// significa que uma pessoa assumiu: a IA para nessa conversa até alguém devolver.
+// Atualiza a situação de cada conversa com o que acabou de chegar. Mensagem digitada no celular (do chip ou do
+// consultor) significa que uma pessoa assumiu: a IA para nessa conversa até alguém devolver.
 export async function atualizarConversas(recebidas: Recebida[], leads: Map<string, string>, agora = new Date()) {
   const supa = db();
-  const novidades = new Map<string, { telefone: string; leadId: string | null; cliente: number; celular: number }>();
+  const novidades = new Map<string, { telefone: string; conexao: number; leadId: string | null; cliente: number; celular: number }>();
   for (const m of recebidas) {
-    const chave = chaveConversa(m.telefone);
-    const n = novidades.get(chave) ?? { telefone: m.telefone, leadId: null, cliente: 0, celular: 0 };
+    const chave = chaveDaConversa(m.telefone, m.conexao ?? CHIP);
+    const n = novidades.get(chave) ?? { telefone: m.telefone, conexao: m.conexao ?? CHIP, leadId: null, cliente: 0, celular: 0 };
     n.leadId = n.leadId ?? leads.get(m.telefone) ?? null;
     const em = new Date(m.em).getTime();
     if (m.de_mim) n.celular = Math.max(n.celular, em);
@@ -485,6 +517,7 @@ export async function atualizarConversas(recebidas: Recebida[], leads: Map<strin
     await supa.from("whatsapp_conversas").upsert({
       chave,
       telefone: n.telefone,
+      ...daConexao(n.conexao),
       lead_id: leadId,
       ultima_recebida_em: clienteNovo ? new Date(n.cliente).toISOString() : atual?.ultima_recebida_em ?? null,
       aguardando_ia: !pausada && (clienteNovo || !!atual?.aguardando_ia),

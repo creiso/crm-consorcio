@@ -1,8 +1,9 @@
-import { db, STATUSES } from "@/lib/supabase";
+import { db } from "@/lib/supabase";
 import { exigirPerfil } from "@/lib/auth";
 import {
   intervaloMes, mesAnterior, mesAtualBR, nomeMes, hojeBR, diaBR,
   vendasEntre, validas, soma, ranking, rankingEquipes, listarEquipes, temposAtendimento,
+  descartesPorMotivo, tempoFechamento, leadsPorEtapaAgora,
 } from "@/lib/painel";
 import DashboardView from "./DashboardView";
 import type { Dia } from "./VendasPorDia";
@@ -27,26 +28,30 @@ export default async function Dashboard({ searchParams }: { searchParams: { mes?
 
   const supa = db();
   // leads contam no mês em que foram criados de verdade (created_time da planilha), não no dia da importação
-  const contarLeads = (i: { inicio: Date; fim: Date }, status?: string) => {
+  const contarLeads = (i: { inicio: Date; fim: Date }) => {
     const q = supa.from("leads").select("id", { count: "exact", head: true })
       .gte("criado_em", i.inicio.toISOString()).lt("criado_em", i.fim.toISOString());
-    if (status) q.eq("status", status);
     if (equipeId) q.eq("equipe_id", equipeId);
     return q.then((r) => r.count ?? 0);
   };
 
-  const [vendasMes, vendasAnt, todasDoMes, leadsMes, leadsAnt, ...porEtapa] = await Promise.all([
+  const [vendasMes, vendasAnt, todasDoMes, leadsMes, leadsAnt, etapasAgora, descartes, fechamento, fechamentoAnt] = await Promise.all([
     vendasEntre(atual.inicio, atual.fim, equipeId),
     vendasEntre(ant.inicio, ant.fim, equipeId),
     // o placar das equipes compara todas, mesmo com o dashboard filtrado em uma
     equipeId ? vendasEntre(atual.inicio, atual.fim) : Promise.resolve(null),
     contarLeads(atual),
     contarLeads(ant),
-    ...STATUSES.map((s) => contarLeads(atual, s.id)),
+    leadsPorEtapaAgora(equipeId),
+    descartesPorMotivo(atual.inicio, atual.fim, equipeId),
+    tempoFechamento(atual.inicio, atual.fim, equipeId),
+    tempoFechamento(ant.inicio, ant.fim, equipeId),
   ]);
 
   const ok = validas(vendasMes);
   const okAnt = validas(vendasAnt);
+  // conversão por cliente: quem fechou várias cotas conta uma vez só
+  const clientes = (v: typeof ok) => new Set(v.map((x) => x.lead_id)).size;
   const volume = soma(ok), volumeAnt = soma(okAnt);
   const ehMesAtual = mes === mesAtualBR();
   const vendasHoje = ehMesAtual ? ok.filter((v) => diaBR(v.created_at) === hojeBR()) : [];
@@ -75,13 +80,15 @@ export default async function Dashboard({ searchParams }: { searchParams: { mes?
       concluidoAnt={soma(okAnt.filter((v) => v.pagamento === "concluido"))}
       cotas={ok.length} cotasAnt={okAnt.length}
       ticket={ok.length ? volume / ok.length : 0} ticketAnt={okAnt.length ? volumeAnt / okAnt.length : 0}
-      conversao={leadsMes ? (ok.length / leadsMes) * 100 : 0} conversaoAnt={leadsAnt ? (okAnt.length / leadsAnt) * 100 : 0}
+      conversao={leadsMes ? (clientes(ok) / leadsMes) * 100 : 0} conversaoAnt={leadsAnt ? (clientes(okAnt) / leadsAnt) * 100 : 0}
+      leadsMes={leadsMes} leadsAnt={leadsAnt}
+      fechamento={fechamento} fechamentoAnt={fechamentoAnt}
+      etapasAgora={etapasAgora} descartes={descartes}
       hojeTotal={soma(vendasHoje)} hojeQtd={vendasHoje.length}
       dias={dias} hoje={ehMesAtual ? Number(hojeBR().slice(8, 10)) : null}
       placar={placar}
       placarEquipes={placarEquipes}
       tempos={tempos}
-      etapas={STATUSES.map((s, i) => ({ id: s.id, label: s.label, qtd: porEtapa[i] }))} leadsMes={leadsMes}
       vendas={vendasMes}
       equipeAtual={equipes.find((e) => e.id === equipeId) ?? null}
       listaEquipes={admin ? equipes : null}

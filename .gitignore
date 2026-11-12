@@ -10,8 +10,10 @@ next-env.d.ts
 
 .vercel
 *.tsbuildinfo
-# sessão do WhatsApp: quem tiver esses arquivos controla o número
+# sessão do WhatsApp: quem tiver esses arquivos controla o número (do chip e de cada consultor)
 whatsapp-conector/sessao/
+whatsapp-conector/sessoes/
+whatsapp-conector/teste-multi/
 # mensagens esperando o CRM confirmar e registro do conector
 whatsapp-conector/fila.json*
 whatsapp-conector/*.log

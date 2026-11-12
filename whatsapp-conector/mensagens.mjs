@@ -61,6 +61,21 @@ export async function paraCrm(msg, pnDoLid, meuNumero) {
   };
 }
 
+export const CHIP = 1; // conexão do chip da empresa; as outras são o WhatsApp de cada consultor
+
+// Quais números ligar e quais desligar, pela lista que o CRM devolve ([{ id, conectar }]).
+// O chip nunca é desligado. Um consultor só liga quando já leu o QR code antes (sessão salva) ou quando
+// está pedindo agora (conectar = true, com a tela do QR code aberta). Lista ausente (CRM antigo): nada muda.
+// existentes: números que o conector conhece; ativas: os que estão ligados ou para ligar.
+export function decidirSessoes(lista, existentes, ativas, vinculada) {
+  if (!Array.isArray(lista)) return { iniciar: [], desligar: [] };
+  const querem = new Map(lista.map((c) => [Number(c?.id), c]).filter(([id]) => Number.isInteger(id) && id !== CHIP && id > 0));
+  return {
+    desligar: [...existentes].filter((id) => id !== CHIP && !querem.has(id)),
+    iniciar: [...querem].filter(([id, c]) => !ativas.has(id) && (c.conectar === true || vinculada(id))).map(([id]) => id),
+  };
+}
+
 // O mesmo horário comercial do CRM (lib/painel.ts): seg a sex 08:30–18:30, sáb 08:00–12:00.
 const EXPEDIENTE = { Mon: [510, 1110], Tue: [510, 1110], Wed: [510, 1110], Thu: [510, 1110], Fri: [510, 1110], Sat: [480, 720] };
 const FORMATO = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23" });

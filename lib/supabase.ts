@@ -9,14 +9,15 @@ export function db() {
   );
 }
 
+// Etapas do Kanban (SQL 021). "pago" só entra pelo registro das cotas (/api/vendas).
 export const STATUSES = [
-  { id: "lead", label: "Lead" },
-  { id: "atendimento", label: "Em atendimento" },
-  { id: "quente", label: "Quente" },
-  { id: "frio", label: "Frio" },
+  { id: "lead", label: "Novo" },
+  { id: "atendimento", label: "Atendimento" },
   { id: "reuniao", label: "Reunião agendada" },
-  { id: "venda", label: "Venda" },
-  { id: "descarte", label: "Descarte" },
+  { id: "proposta", label: "Proposta lançada" },
+  { id: "fechamento", label: "Fechamento" },
+  { id: "pago", label: "Pagamento efetuado" },
+  { id: "descarte", label: "Descartado" },
 ] as const;
 
 export type LeadStatus = (typeof STATUSES)[number]["id"];

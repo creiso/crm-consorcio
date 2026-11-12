@@ -1,27 +1,49 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/supabase";
 import { perfilApi } from "@/lib/auth";
-import { LIMITE_ONLINE_SEG, leadsDosTelefones, telefoneWhatsapp } from "@/lib/whatsapp";
+import { CHIP, LIMITE_ONLINE_SEG, PEDIDO_VALE_MS, leadsDosTelefones, lerConexoes, telefoneWhatsapp } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
-// Situação da conexão e últimas mensagens (tela WhatsApp, só admin nesta etapa).
+// Situação do chip, do WhatsApp de cada consultor e últimas mensagens (tela WhatsApp, só admin).
 export async function GET() {
   const p = await perfilApi("admin");
   if (p instanceof NextResponse) return p;
   const supa = db();
-  const [conexao, mensagens] = await Promise.all([
-    supa.from("whatsapp_conexao").select("estado, qr, numero, aviso, visto_em").eq("id", 1).maybeSingle(),
-    supa.from("whatsapp_mensagens").select("id, telefone, direcao, origem, texto, status, erro, criada_em, leads(nome)")
+  const { multi } = await lerConexoes();
+  const [conexao, mensagens, consultores] = await Promise.all([
+    supa.from("whatsapp_conexao").select("estado, qr, numero, aviso, visto_em").eq("id", CHIP).maybeSingle(),
+    supa.from("whatsapp_mensagens").select(`id, telefone, direcao, origem, texto, status, erro, criada_em, leads(nome)${multi ? ", conexao_id" : ""}`)
       .order("criada_em", { ascending: false }).limit(30),
+    multi
+      ? supa.from("whatsapp_conexao").select("id, ativa, estado, numero, aviso, visto_em, pedido_em, vendedores(nome)").neq("id", CHIP).order("id")
+      : Promise.resolve({ data: [] }),
   ]);
   if (conexao.error) return NextResponse.json({ sqlFaltando: true });
-  const visto = conexao.data?.visto_em ? new Date(conexao.data.visto_em).getTime() : 0;
+  const agora = Date.now();
+  const recente = (iso?: string | null) => !!iso && agora - new Date(iso).getTime() < LIMITE_ONLINE_SEG * 1000;
+  type Linha = { id: number; ativa: boolean; estado: string; numero: string | null; aviso: string | null; visto_em: string | null; pedido_em: string | null; vendedores: { nome: string } | null };
   return NextResponse.json({
     ...conexao.data,
-    online: Date.now() - visto < LIMITE_ONLINE_SEG * 1000,
+    online: recente(conexao.data?.visto_em),
     mensagens: mensagens.data ?? [],
+    consultores: ((consultores.data ?? []) as unknown as Linha[]).filter((c) => c.ativa).map((c) => ({
+      id: c.id, nome: c.vendedores?.nome ?? "Consultor que saiu do CRM", numero: c.numero, aviso: c.aviso,
+      situacao: recente(c.visto_em) && c.estado === "conectado" ? "conectado"
+        : c.pedido_em && agora - new Date(c.pedido_em).getTime() < PEDIDO_VALE_MS ? "conectando" : "fora",
+    })),
   });
+}
+
+// Desligar o WhatsApp de um consultor (o conector sai do WhatsApp dele e apaga a sessão).
+export async function PATCH(req: Request) {
+  const p = await perfilApi("admin");
+  if (p instanceof NextResponse) return p;
+  const { conexao, acao } = await req.json().catch(() => ({}));
+  if (acao !== "desligar" || !Number.isInteger(conexao) || conexao === CHIP) return NextResponse.json({ error: "pedido inválido" }, { status: 400 });
+  const { error } = await db().from("whatsapp_conexao").update({ ativa: false, pedido_em: null, estado: "desconectado", qr: null }).eq("id", conexao);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
 }
 
 // Coloca uma mensagem na fila; o conector envia na próxima chamada.

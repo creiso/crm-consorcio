@@ -10,6 +10,8 @@ export const LIMITE_PENDENTE_MIN = 30;
 export const LIMITE_ENVIANDO_MIN = 5;
 // sem notícias do conector há mais tempo que isso, a tela mostra "desligado"
 export const LIMITE_ONLINE_SEG = 120;
+// depois que o consultor pede para conectar o WhatsApp dele, o conector mostra o QR code por este tempo
+export const PEDIDO_VALE_MS = 3 * 60_000;
 
 // Só dígitos e com 55: "(42) 99906-0600" → "5542999060600"
 export function telefoneWhatsapp(v: string | null | undefined) {
@@ -32,6 +34,33 @@ export function chaveConversa(tel: string) {
   return /^55\d{2}9\d{8}$/.test(tel) ? tel.slice(0, 4) + tel.slice(5) : tel;
 }
 
+// Conexão 1 = chip da empresa; as outras são o WhatsApp de cada consultor (SQL 022).
+export const CHIP = 1;
+
+// O mesmo cliente pode falar com o chip e com o WhatsApp do consultor: são duas conversas.
+// No chip a chave continua só o telefone (como antes do SQL 022); no consultor, começa pelo número da conexão.
+export function chaveDaConversa(tel: string, conexao: number = CHIP) {
+  return conexao === CHIP ? chaveConversa(tel) : `${conexao}:${chaveConversa(tel)}`;
+}
+
+export type Conexao = {
+  id: number; vendedor_id: string | null; ativa: boolean; estado: string; numero: string | null;
+  aviso: string | null; visto_em: string | null; pedido_em: string | null;
+};
+
+// Todas as conexões cadastradas. Sem o SQL 022 só existe a do chip (multi = false).
+export async function lerConexoes(): Promise<{ conexoes: Conexao[]; multi: boolean }> {
+  const supa = db();
+  const { data, error } = await supa.from("whatsapp_conexao").select("id, vendedor_id, ativa, estado, numero, aviso, visto_em, pedido_em").order("id");
+  if (!error) return { conexoes: (data ?? []) as Conexao[], multi: true };
+  const antigo = await supa.from("whatsapp_conexao").select("id, estado, numero, aviso, visto_em").order("id");
+  return { conexoes: (antigo.data ?? []).map((c) => ({ ...c, vendedor_id: null, ativa: true, pedido_em: null })) as Conexao[], multi: false };
+}
+
+// O WhatsApp do consultor está no ar agora (o conector avisa a cada poucos segundos)?
+export const conexaoNoAr = (c: Pick<Conexao, "estado" | "visto_em" | "ativa">, agora = new Date()) =>
+  c.ativa && c.estado === "conectado" && !!c.visto_em && agora.getTime() - new Date(c.visto_em).getTime() < LIMITE_ONLINE_SEG * 1000;
+
 // O conector se autentica pelo segredo dele, não por login.
 export function conectorAutorizado(req: Request) {
   const segredo = process.env.WHATSAPP_CONECTOR_SECRET;
@@ -41,16 +70,20 @@ export function conectorAutorizado(req: Request) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-// Lead de cada telefone (o mais antigo, se houver mais de um)
-export async function leadsDosTelefones(telefones: string[]) {
+// Lead de cada telefone (o mais antigo, se houver mais de um), com o consultor dele
+export async function leadsComDono(telefones: string[]) {
   const unicos = [...new Set(telefones)];
   const procurar = [...new Set(unicos.flatMap(variacoesCelular))];
-  const achados = new Map<string, string>();
+  const achados = new Map<string, { id: string; vendedor_id: string | null }>();
   if (!procurar.length) return achados;
-  const { data } = await db().from("leads").select("id, telefone").in("telefone", procurar).order("created_at", { ascending: false });
+  const { data } = await db().from("leads").select("id, telefone, vendedor_id").in("telefone", procurar).order("created_at", { ascending: false });
   for (const t of unicos) {
     const variacoes = new Set(variacoesCelular(t));
-    for (const l of data ?? []) if (l.telefone && variacoes.has(l.telefone)) achados.set(t, l.id);
+    for (const l of data ?? []) if (l.telefone && variacoes.has(l.telefone)) achados.set(t, { id: l.id, vendedor_id: l.vendedor_id ?? null });
   }
   return achados;
+}
+
+export async function leadsDosTelefones(telefones: string[]) {
+  return new Map([...(await leadsComDono(telefones))].map(([t, l]) => [t, l.id]));
 }

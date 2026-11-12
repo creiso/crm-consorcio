@@ -5,12 +5,14 @@ import Ia from "./Ia";
 
 type Mensagem = {
   id: string; telefone: string; direcao: "recebida" | "enviada"; origem: string; texto: string;
-  status: string; erro: string | null; criada_em: string; leads: { nome: string } | null;
+  status: string; erro: string | null; criada_em: string; leads: { nome: string } | null; conexao_id?: number;
 };
+type Consultor = { id: number; nome: string; numero: string | null; aviso: string | null; situacao: "conectado" | "conectando" | "fora" };
 type Situacao = {
   sqlFaltando?: boolean; estado?: string; qr?: string | null; numero?: string | null; aviso?: string | null;
-  visto_em?: string | null; online?: boolean; mensagens?: Mensagem[];
+  visto_em?: string | null; online?: boolean; mensagens?: Mensagem[]; consultores?: Consultor[];
 };
+const SITUACAO: Record<Consultor["situacao"], string> = { conectado: "✓ conectado", conectando: "⏳ lendo o QR code", fora: "⚠ sem conexão agora" };
 
 const ATUALIZA_MS = 5000;
 const STATUS: Record<string, string> = {
@@ -60,6 +62,15 @@ export default function Whatsapp() {
     load();
   }
 
+  async function desligar(c: Consultor) {
+    if (!window.confirm(`Desligar o WhatsApp de ${c.nome} do CRM? A IA para de falar com os leads dele por esse número.`)) return;
+    const r = await fetch("/api/whatsapp", { method: "PATCH", body: JSON.stringify({ conexao: c.id, acao: "desligar" }) });
+    if (!r.ok) window.alert(((await r.json().catch(() => ({}))) as { error?: string }).error ?? "Não foi possível desligar.");
+    load();
+  }
+
+  const nomeDoNumero = (id?: number) => (id && id !== 1 ? s?.consultores?.find((c) => c.id === id)?.nome : null);
+
   if (s?.sqlFaltando) return <div className="card vazio">Rode o SQL 016_whatsapp.sql no Supabase para ativar esta tela.</div>;
 
   return (
@@ -91,6 +102,21 @@ export default function Whatsapp() {
             : s.aviso ? <div className="wa-estado off">⚠ {s.aviso}</div>
             : <div className="wa-estado aviso">⏳ Conector ligado, conectando ao WhatsApp…</div>}
           {s?.visto_em && <small style={{ color: "var(--muted)" }}>Último contato do conector: {hora(s.visto_em)}</small>}
+
+          <h3 style={{ margin: "8px 0 0" }}>WhatsApp dos consultores</h3>
+          {!s?.consultores?.length
+            ? <small style={{ color: "var(--muted)" }}>Nenhum consultor ligou o próprio WhatsApp ainda. Cada um liga o seu em Meu perfil.</small>
+            : s.consultores.map((c) => (
+              <div key={c.id} className="wa-consultor">
+                <div style={{ minWidth: 0 }}>
+                  <b>{c.nome}</b>
+                  <small>{SITUACAO[c.situacao]}{c.numero ? ` · ${c.numero}` : ""}</small>
+                  {c.aviso && <small className="wa-erro">{c.aviso}</small>}
+                </div>
+                <button className="btn secondary" onClick={() => desligar(c)}>Desligar</button>
+              </div>
+            ))}
+          <small style={{ color: "var(--muted)" }}>No WhatsApp do consultor a IA fala só com os leads dele. As outras conversas do celular dele não entram no CRM.</small>
         </div>
 
         <div className="card" style={{ display: "grid", gap: 12, alignContent: "start" }}>
@@ -111,6 +137,7 @@ export default function Whatsapp() {
                 <small>
                   {m.direcao === "recebida" ? "← " : "→ "}
                   {m.leads?.nome ?? m.telefone} · {hora(m.criada_em)}
+                  {nomeDoNumero(m.conexao_id) && ` · WhatsApp de ${nomeDoNumero(m.conexao_id)}`}
                   {m.origem === "celular" && " · pelo celular"}
                   {m.origem === "ia" && " · 🤖 IA"}
                   {m.direcao === "enviada" && ` · ${STATUS[m.status] ?? m.status}`}

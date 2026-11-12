@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { brl } from "@/lib/supabase";
-import { nomeMes, brlCompacto, TZ, type LinhaRanking, type LinhaEquipe, type Equipe, type VendaPainel, type TemposAtendimento } from "@/lib/painel";
+import {
+  nomeMes, brlCompacto, TZ, type LinhaRanking, type LinhaEquipe, type Equipe, type VendaPainel, type TemposAtendimento,
+  type LinhaDescarte, type TempoFechamento,
+} from "@/lib/painel";
+import { nomeDoMotivo } from "@/lib/descarte";
+import { textoDias } from "@/lib/cotas";
 import PagamentoTag from "./PagamentoTag";
 import Avatar from "./Avatar";
 import VendasPorDia, { type Dia } from "./VendasPorDia";
@@ -14,7 +19,10 @@ export type DashProps = {
   dias: Dia[]; hoje: number | null;
   placar: LinhaRanking[];
   placarEquipes: LinhaEquipe[];
-  etapas: { id: string; label: string; qtd: number }[]; leadsMes: number;
+  leadsMes: number; leadsAnt: number;
+  etapasAgora: { id: string; label: string; qtd: number }[];  // o Kanban agora, não só os leads do mês
+  descartes: LinhaDescarte[] | null;                           // null = SQL 019 ainda não rodou
+  fechamento: TempoFechamento | null; fechamentoAnt: TempoFechamento | null; // null = SQL 021 ainda não rodou
   vendas: VendaPainel[];
   tempos: TemposAtendimento | null; // null = SQL 008 ainda não rodou
   // escopo: equipe filtrada (admin) ou a equipe do coordenador; listaEquipes só vem para quem pode filtrar
@@ -40,23 +48,42 @@ const Dinheiro = ({ v }: { v: number }) => (
   <span title={brl(v)}><span className="v-longo">{brl(v)}</span><span className="v-curto">{brlCompacto(v)}</span></span>
 );
 
-// Variação contra o mês anterior: seta + texto, nunca só cor.
-function Delta({ atual, anterior, mesAnt, pontos }: { atual: number; anterior: number; mesAnt: string; pontos?: boolean }) {
+// Variação contra o mês anterior: seta + texto, nunca só cor. menorMelhor: tempo (cair é bom).
+function Delta({ atual, anterior, mesAnt, pontos, menorMelhor }: { atual: number; anterior: number; mesAnt: string; pontos?: boolean; menorMelhor?: boolean }) {
   const vs = <em>vs {nomeMes(mesAnt, true).toLowerCase()}</em>;
+  const cor = (subiu: boolean) => (subiu !== !!menorMelhor ? "bom" : "ruim");
   if (pontos) {
     const d = atual - anterior;
     if (Math.abs(d) < 0.05) return <span className="delta neutro">= igual {vs}</span>;
-    return <span className={`delta ${d > 0 ? "bom" : "ruim"}`}>{d > 0 ? "▲" : "▼"} {pct(Math.abs(d))} p.p. {vs}</span>;
+    return <span className={`delta ${cor(d > 0)}`}>{d > 0 ? "▲" : "▼"} {pct(Math.abs(d))} p.p. {vs}</span>;
   }
   if (!anterior) return <span className="delta neutro">{atual > 0 ? `sem dados de ${nomeMes(mesAnt, true).toLowerCase()}` : "—"}</span>;
   const p = ((atual - anterior) / anterior) * 100;
   if (Math.abs(p) < 0.05) return <span className="delta neutro">= igual {vs}</span>;
-  return <span className={`delta ${p > 0 ? "bom" : "ruim"}`}>{p > 0 ? "▲" : "▼"} {pct(Math.abs(p))}% {vs}</span>;
+  return <span className={`delta ${cor(p > 0)}`}>{p > 0 ? "▲" : "▼"} {pct(Math.abs(p))}% {vs}</span>;
+}
+
+// Barras de contagem (etapas do Kanban, motivos de descarte)
+function Barras({ linhas, total }: { linhas: { chave: string; label: string; qtd: number }[]; total: number }) {
+  const max = Math.max(1, ...linhas.map((l) => l.qtd));
+  return (
+    <>
+      {linhas.map((l) => (
+        <div key={l.chave} className="etapa-linha" title={`${l.label}: ${l.qtd}`}>
+          <span>{l.label}</span>
+          <div className="rank-trilho">{l.qtd > 0 && <div className="rank-barra" style={{ width: `${(l.qtd / max) * 100}%` }} />}</div>
+          <b>{l.qtd}<small>{total ? `${Math.round((l.qtd / total) * 100)}%` : ""}</small></b>
+        </div>
+      ))}
+    </>
+  );
 }
 
 export default function DashboardView(d: DashProps) {
   const lider = d.placar[0]?.total || 1;
-  const maxEtapa = Math.max(1, ...d.etapas.map((e) => e.qtd));
+  const totalAgora = d.etapasAgora.reduce((s, e) => s + e.qtd, 0);
+  const totalDescartes = (d.descartes ?? []).reduce((s, e) => s + e.qtd, 0);
+  const mediaFechamento = d.fechamento?.media ?? null;
   const mesNome = nomeMes(d.mes).split(" de ")[0].toLowerCase(); // "outubro"
   const liderEquipes = d.placarEquipes[0]?.total || 1;
   const comEquipes = d.placarEquipes.length > 0;
@@ -64,7 +91,7 @@ export default function DashboardView(d: DashProps) {
   const placarHref = d.equipeAtual && d.listaEquipes ? `/placar?equipe=${d.equipeAtual.id}` : "/placar";
 
   const cardVendas = (
-    <div className="card span3">
+    <div className={`card ${comEquipes ? "span2" : "span3"}`}>
       <div className="card-tit">
         <h3>Vendas do mês</h3>
         <span>{d.vendas.length} registradas</span>
@@ -128,11 +155,16 @@ export default function DashboardView(d: DashProps) {
             <div className="hoje">Hoje: <b>{brl(d.hojeTotal)}</b> em {cotasTxt(d.hojeQtd)}</div>
           )}
         </div>
-        <div className="tiles span2">
+        <div className="tiles seis span2">
           <div className="card tile">
-            <span className="rotulo">Pagamento concluído</span>
-            <div className="valor"><Dinheiro v={d.concluido} /></div>
-            <Delta atual={d.concluido} anterior={d.concluidoAnt} mesAnt={d.mesAnt} />
+            <span className="rotulo">Leads recebidos</span>
+            <div className="valor">{d.leadsMes}</div>
+            <Delta atual={d.leadsMes} anterior={d.leadsAnt} mesAnt={d.mesAnt} />
+          </div>
+          <div className="card tile">
+            <span className="rotulo">Conversão de leads</span>
+            <div className="valor">{pct(d.conversao)}%</div>
+            <Delta atual={d.conversao} anterior={d.conversaoAnt} mesAnt={d.mesAnt} pontos />
           </div>
           <div className="card tile">
             <span className="rotulo">Cotas vendidas</span>
@@ -144,10 +176,19 @@ export default function DashboardView(d: DashProps) {
             <div className="valor"><Dinheiro v={d.ticket} /></div>
             <Delta atual={d.ticket} anterior={d.ticketAnt} mesAnt={d.mesAnt} />
           </div>
+          <div className="card tile" title="Média de dias entre o lead chegar e fechar, dos que fecharam no mês">
+            <span className="rotulo">Tempo até o fechamento</span>
+            <div className="valor">{mediaFechamento == null ? "—" : textoDias(mediaFechamento)}</div>
+            {d.fechamento == null
+              ? <span className="delta neutro">rode o SQL 021</span>
+              : mediaFechamento == null
+                ? <span className="delta neutro">nenhum fechamento no mês</span>
+                : <Delta atual={mediaFechamento} anterior={d.fechamentoAnt?.media ?? 0} mesAnt={d.mesAnt} menorMelhor />}
+          </div>
           <div className="card tile">
-            <span className="rotulo">Conversão de leads</span>
-            <div className="valor">{pct(d.conversao)}%</div>
-            <Delta atual={d.conversao} anterior={d.conversaoAnt} mesAnt={d.mesAnt} pontos />
+            <span className="rotulo">Pagamento concluído</span>
+            <div className="valor"><Dinheiro v={d.concluido} /></div>
+            <Delta atual={d.concluido} anterior={d.concluidoAnt} mesAnt={d.mesAnt} />
           </div>
         </div>
       </div>
@@ -183,42 +224,26 @@ export default function DashboardView(d: DashProps) {
       </div>
 
       <div className="dash-grid">
-        {comEquipes && (
-          <div className="card">
-            <div className="card-tit">
-              <h3>Placar das equipes</h3>
-              <span>volume do mês</span>
-            </div>
-            {d.placarEquipes.map((e, i) => (
-              <div key={e.id} className={`rank-linha ${d.equipeAtual?.id === e.id ? "destaque" : ""}`}
-                title={`${e.nome}: ${brl(e.total)} em ${cotasTxt(e.qtd)}`}>
-                <span className="rank-pos">{e.total > 0 && i < 3 ? MEDALHA[i] : `${i + 1}º`}</span>
-                <span className="equipe-badge">{siglaEquipe(e.nome)}</span>
-                <div style={{ minWidth: 0 }}>
-                  <div className="rank-nome">{e.nome}<small>{cotasTxt(e.qtd)} · {e.membros} {e.membros === 1 ? "consultor" : "consultores"}</small></div>
-                  <div className="rank-trilho">{e.total > 0 && <div className="rank-barra" style={{ width: `${(e.total / liderEquipes) * 100}%` }} />}</div>
-                </div>
-                <span className="rank-valor">{brl(e.total)}</span>
-              </div>
-            ))}
+        <div className="card">
+          <div className="card-tit">
+            <h3>Leads em cada etapa</h3>
+            <span>{totalAgora} no Kanban agora</span>
           </div>
-        )}
+          <Barras linhas={d.etapasAgora.map((e) => ({ chave: e.id, label: e.label, qtd: e.qtd }))} total={totalAgora} />
+          <small className="nota">Todos os leads que estão em cada coluna do Kanban agora{d.equipeAtual ? `, da equipe ${d.equipeAtual.nome}` : ""}, não só os do mês.</small>
+        </div>
 
         <div className="card">
           <div className="card-tit">
-            <h3>Leads do mês por etapa</h3>
-            <span>{d.leadsMes} recebidos</span>
+            <h3>Motivos de descarte</h3>
+            <span>{totalDescartes} {totalDescartes === 1 ? "descartado" : "descartados"} em {mesNome}</span>
           </div>
-          {d.etapas.map((e) => (
-            <div key={e.id} className="etapa-linha">
-              <span>{e.label}</span>
-              <div className="rank-trilho">{e.qtd > 0 && <div className="rank-barra" style={{ width: `${(e.qtd / maxEtapa) * 100}%` }} />}</div>
-              <b>{e.qtd}<small>{d.leadsMes ? `${Math.round((e.qtd / d.leadsMes) * 100)}%` : ""}</small></b>
-            </div>
-          ))}
+          {d.descartes == null ? <div className="vazio">Rode o SQL 019_editar_lead_e_descarte.sql no Supabase para contar os motivos.</div>
+            : d.descartes.length === 0 ? <div className="vazio">Nenhum lead descartado em {mesNome}.</div>
+            : <Barras linhas={d.descartes.map((m) => ({ chave: m.id ?? "sem", label: nomeDoMotivo(m.id) ?? "Sem motivo informado", qtd: m.qtd }))} total={totalDescartes} />}
         </div>
 
-        <div className={`card ${comEquipes ? "" : "span2"}`}>
+        <div className="card">
           <div className="card-tit">
             <h3>Tempo até o 1º atendimento</h3>
             <span>{d.tempos?.medianaGeral != null ? `mediana geral ${duracao(d.tempos.medianaGeral)}` : "de Lead para atendimento"}</span>
@@ -251,7 +276,29 @@ export default function DashboardView(d: DashProps) {
         </div>
       </div>
 
-      <div className="dash-grid">{cardVendas}</div>
+      <div className="dash-grid">
+        {comEquipes && (
+          <div className="card">
+            <div className="card-tit">
+              <h3>Placar das equipes</h3>
+              <span>volume do mês</span>
+            </div>
+            {d.placarEquipes.map((e, i) => (
+              <div key={e.id} className={`rank-linha ${d.equipeAtual?.id === e.id ? "destaque" : ""}`}
+                title={`${e.nome}: ${brl(e.total)} em ${cotasTxt(e.qtd)}`}>
+                <span className="rank-pos">{e.total > 0 && i < 3 ? MEDALHA[i] : `${i + 1}º`}</span>
+                <span className="equipe-badge">{siglaEquipe(e.nome)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div className="rank-nome">{e.nome}<small>{cotasTxt(e.qtd)} · {e.membros} {e.membros === 1 ? "consultor" : "consultores"}</small></div>
+                  <div className="rank-trilho">{e.total > 0 && <div className="rank-barra" style={{ width: `${(e.total / liderEquipes) * 100}%` }} />}</div>
+                </div>
+                <span className="rank-valor">{brl(e.total)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {cardVendas}
+      </div>
     </>
   );
 }

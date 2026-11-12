@@ -13,15 +13,19 @@ const MAX_TENTATIVAS = 5;
 const SETE_DIAS_MS = 7 * 24 * 3600000; // a Meta recusa eventos com mais de 7 dias
 
 // Nomes das etapas como aparecem no Gerenciador de Eventos (sem acento, para evitar problema de codificação)
+// (quente, frio e venda saíram do Kanban no SQL 021; ficam aqui para eventos que ainda estejam na fila)
 export const NOME_EVENTO: Record<string, string> = {
   lead: "Lead",
   atendimento: "Em atendimento",
-  quente: "Quente",
-  frio: "Frio",
   reuniao: "Reuniao agendada",
   reuniao_feita: "Reuniao realizada",
-  venda: "Venda",
+  proposta: "Proposta lancada",
+  fechamento: "Fechamento",
+  pago: "Pagamento efetuado",
   descarte: "Descarte",
+  quente: "Quente",
+  frio: "Frio",
+  venda: "Venda",
 };
 
 export type LeadMeta = {

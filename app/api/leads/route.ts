@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 // Quem vê o quê: admin vê todos (e pode filtrar ?equipe=<id> ou ?equipe=sem);
 // coordenador vê os leads da equipe dele; vendedor só os leads ligados a ele.
-// Cada coluna traz só os N mais recentes (?lead=50&quente=100...) e o total, para o kanban ficar leve.
+// Cada coluna traz só os N mais recentes (?lead=50&atendimento=100...) e o total, para o kanban ficar leve.
 export async function GET(req: Request) {
   const p = await perfilApi();
   if (p instanceof NextResponse) return p;
@@ -60,7 +60,7 @@ export async function GET(req: Request) {
   });
 }
 
-// Move o lead de coluna (a etapa "venda" é feita via /api/vendas).
+// Move o lead de coluna (Pagamento efetuado é feito via /api/vendas, com as cotas).
 // Admin e coordenador também trocam o vendedor (o coordenador só dentro da equipe dele).
 // Reunião: "agendar" (ou trocar o horário), e depois do horário "feita" ou "nao_compareceu"
 // (com nova data = remarcou). Cada reunião fica no histórico (tabela reunioes).
@@ -113,8 +113,10 @@ export async function PATCH(req: Request) {
 
   const patch: Record<string, unknown> = {};
   if (status !== undefined) {
-    if (!STATUSES.some((s) => s.id === status) || status === "venda")
+    if (!STATUSES.some((s) => s.id === status))
       return NextResponse.json({ error: "status inválido" }, { status: 400 });
+    if (status === "pago")
+      return NextResponse.json({ error: "Para Pagamento efetuado, informe as cotas do cliente." }, { status: 400 });
     if (status === "reuniao" && reuniao?.acao !== "agendar")
       return NextResponse.json({ error: "informe a data e o horário da reunião" }, { status: 400 });
     patch.status = status;
