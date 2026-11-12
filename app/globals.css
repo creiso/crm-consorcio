@@ -355,6 +355,11 @@ span.tag { cursor: default; }
 .meu-wa { display: grid; gap: 10px; }
 .meu-wa p { margin: 0; font-size: 14px; line-height: 1.45; }
 .meu-wa small { color: var(--muted); }
+/* com quem a IA fala no WhatsApp do consultor (SQL 024) */
+.wa-ia-para { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.wa-ia-para legend { font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 4px; }
+.wa-ia-para .wa-opcao b { display: block; font-weight: 600; }
+.wa-opcao.on { border-color: var(--brand); background: var(--brand-soft); }
 .wa-consultor { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .wa-consultor > div { display: grid; gap: 2px; }
 .wa-consultor small { color: var(--muted); font-size: 12px; }

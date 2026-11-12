@@ -16,7 +16,7 @@ export async function GET() {
   const [config, conversas, respostas, primeiras] = await Promise.all([
     supa.from("whatsapp_ia").select("*").eq("id", 1).maybeSingle(),
     supa.from("whatsapp_conversas").select("chave, telefone, ia_pausada, motivo, aguardando_ia, ultima_recebida_em, leads(nome)")
-      .order("ultima_recebida_em", { ascending: false, nullsFirst: false }).limit(30),
+      .order("ultima_recebida_em", { ascending: false, nullsFirst: false }).limit(60),
     supa.from("whatsapp_mensagens").select("id", { count: "exact", head: true }).eq("origem", "ia").gt("criada_em", umDiaAtras),
     supa.from("leads").select("id", { count: "exact", head: true }).eq("whatsapp_contato", "enviado").gt("whatsapp_contato_em", umDiaAtras),
   ]);
@@ -27,7 +27,8 @@ export async function GET() {
     chaveConfigurada: !!process.env.GEMINI_API_KEY,
     respostasHoje: respostas.count ?? 0,
     primeirasHoje: primeiras.count ?? 0,
-    conversas: conversas.data ?? [],
+    // sem a marca de conversa pessoal do WhatsApp de consultor (chave "N:telefone", sem lead): é do celular dele
+    conversas: (conversas.data ?? []).filter((c) => c.leads || !/^\d+:/.test(c.chave)).slice(0, 30),
   });
 }
 

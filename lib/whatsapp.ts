@@ -43,18 +43,28 @@ export function chaveDaConversa(tel: string, conexao: number = CHIP) {
   return conexao === CHIP ? chaveConversa(tel) : `${conexao}:${chaveConversa(tel)}`;
 }
 
+// Com quem a IA fala no WhatsApp de um consultor (SQL 024): só com os leads dele ou com todos os contatos.
+export const IA_PARA = ["leads", "todos"] as const;
+export type IaPara = (typeof IA_PARA)[number];
+
 export type Conexao = {
   id: number; vendedor_id: string | null; ativa: boolean; estado: string; numero: string | null;
-  aviso: string | null; visto_em: string | null; pedido_em: string | null;
+  aviso: string | null; visto_em: string | null; pedido_em: string | null; ia_para: IaPara;
 };
 
-// Todas as conexões cadastradas. Sem o SQL 022 só existe a do chip (multi = false).
+// Todas as conexões cadastradas. Sem o SQL 022 só existe a do chip (multi = false); sem o 024, todo número é "só leads".
 export async function lerConexoes(): Promise<{ conexoes: Conexao[]; multi: boolean }> {
   const supa = db();
-  const { data, error } = await supa.from("whatsapp_conexao").select("id, vendedor_id, ativa, estado, numero, aviso, visto_em, pedido_em").order("id");
-  if (!error) return { conexoes: (data ?? []) as Conexao[], multi: true };
+  const campos = "id, vendedor_id, ativa, estado, numero, aviso, visto_em, pedido_em";
+  const completo = await supa.from("whatsapp_conexao").select(`${campos}, ia_para`).order("id");
+  if (!completo.error) return { conexoes: (completo.data ?? []) as Conexao[], multi: true };
+  const sem024 = await supa.from("whatsapp_conexao").select(campos).order("id");
+  if (!sem024.error) return { conexoes: (sem024.data ?? []).map((c) => ({ ...c, ia_para: "leads" })) as Conexao[], multi: true };
   const antigo = await supa.from("whatsapp_conexao").select("id, estado, numero, aviso, visto_em").order("id");
-  return { conexoes: (antigo.data ?? []).map((c) => ({ ...c, vendedor_id: null, ativa: true, pedido_em: null })) as Conexao[], multi: false };
+  return {
+    conexoes: (antigo.data ?? []).map((c) => ({ ...c, vendedor_id: null, ativa: true, pedido_em: null, ia_para: "leads" })) as Conexao[],
+    multi: false,
+  };
 }
 
 // O WhatsApp do consultor está no ar agora (o conector avisa a cada poucos segundos)?

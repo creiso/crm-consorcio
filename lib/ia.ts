@@ -446,8 +446,14 @@ export function nomeDoContato(perfil: string | null | undefined, tel: string) {
 // roleta de todas as equipes; depois a IA responde como a qualquer lead. Só com a IA ligada para os leads.
 // Ficam de fora: número de teste, número de fora do Brasil (quase sempre golpe ou propaganda), contato sem
 // telefone conhecido e conversa que uma pessoa já assumiu (como alguém com quem o dono do chip fala pelo celular).
+// dono: WhatsApp de um consultor com "IA para todos os contatos" (SQL 024) — o lead já nasce dele, sem roleta,
+// e a conversa que conta é a desse número.
 // Acrescenta os leads criados em `leads`, para as mensagens e a conversa já ficarem ligadas a eles.
-export async function criarLeadsDoWhatsapp(recebidas: Recebida[], leads: Map<string, string>, agora = new Date()) {
+export async function criarLeadsDoWhatsapp(
+  recebidas: Recebida[], leads: Map<string, string>, agora = new Date(),
+  dono: { conexao: number; vendedor_id: string; equipe_id: string | null } | null = null,
+) {
+  const conexao = dono?.conexao ?? CHIP;
   const limite = agora.getTime() - LEAD_NOVO_DIAS * 86_400_000;
   const novas = recebidas.filter((m) => !m.de_mim && !leads.has(m.telefone) && /^55\d{10,11}$/.test(m.telefone) && new Date(m.em).getTime() > limite);
   if (!novas.length) return;
@@ -467,23 +473,30 @@ export async function criarLeadsDoWhatsapp(recebidas: Recebida[], leads: Map<str
     pessoas.set(chave, { ...m, em: antes && antes.em < m.em ? antes.em : m.em, nome: antes?.nome || m.nome });
   }
   if (!pessoas.size) return;
-  const { data: assumidas, error } = await supa.from("whatsapp_conversas").select("chave").in("chave", [...pessoas.keys()]).eq("ia_pausada", true);
+  // conversa que alguém já assumiu neste número (no WhatsApp do consultor, também quem ele chamou pelo celular)
+  const daPessoa = new Map([...pessoas].map(([chave, m]) => [chaveDaConversa(m.telefone, conexao), chave]));
+  const { data: assumidas, error } = await supa.from("whatsapp_conversas").select("chave").in("chave", [...daPessoa.keys()]).eq("ia_pausada", true);
   if (error) return; // SQL 017 ainda não rodou
-  for (const c of assumidas ?? []) pessoas.delete(c.chave);
+  for (const c of assumidas ?? []) pessoas.delete(daPessoa.get(c.chave) ?? c.chave);
   if (!pessoas.size) return;
 
   const conversaDoLead = new Map<string, string>(); // external_key → chave da conversa
+  const doConsultor = dono ? { vendedor_id: dono.vendedor_id, equipe_id: dono.equipe_id } : {};
   const novos = [...pessoas].map(([chave, m]) => {
     const telefone = comNoveDigitos(m.telefone);
     conversaDoLead.set(`whatsapp:${telefone}`, chave);
-    return { external_key: `whatsapp:${telefone}`, nome: nomeDoContato(m.nome, telefone), telefone, status: "lead", origem: "whatsapp", plataforma: "wa", criado_em: m.em };
+    return {
+      external_key: `whatsapp:${telefone}`, nome: nomeDoContato(m.nome, telefone), telefone, status: "lead", origem: "whatsapp", plataforma: "wa",
+      criado_em: m.em, ...doConsultor,
+    };
   });
   // a chave já existe quando o telefone do lead foi trocado no CRM: a conversa continua nele
   const gravou = await supa.from("leads").upsert(novos, { onConflict: "external_key", ignoreDuplicates: true });
   if (gravou.error) throw new Error(gravou.error.message);
   const { data: criados } = await supa.from("leads").select("id, external_key, vendedor_id").in("external_key", [...conversaDoLead.keys()]);
   const semDono = (criados ?? []).filter((l) => !l.vendedor_id).map((l) => l.id);
-  if (semDono.length) await rodarRoleta(semDono, []);
+  if (semDono.length && dono) await supa.from("leads").update(doConsultor).in("id", semDono);
+  else if (semDono.length) await rodarRoleta(semDono, []);
   for (const l of criados ?? []) {
     const chave = conversaDoLead.get(l.external_key);
     for (const m of recebidas) if (chaveConversa(m.telefone) === chave) leads.set(m.telefone, l.id);

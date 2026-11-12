@@ -5,6 +5,15 @@ import { CHIP, LIMITE_ONLINE_SEG, PEDIDO_VALE_MS, leadsDosTelefones, lerConexoes
 
 export const dynamic = "force-dynamic";
 
+// WhatsApp de cada consultor; sem o SQL 024 vem sem a escolha de com quem a IA fala.
+async function numerosDosConsultores() {
+  const supa = db();
+  const campos = "id, ativa, estado, numero, aviso, visto_em, pedido_em, vendedores(nome)";
+  const com = await supa.from("whatsapp_conexao").select(`${campos}, ia_para`).neq("id", CHIP).order("id");
+  if (!com.error) return com.data ?? [];
+  return (await supa.from("whatsapp_conexao").select(campos).neq("id", CHIP).order("id")).data ?? [];
+}
+
 // Situação do chip, do WhatsApp de cada consultor e últimas mensagens (tela WhatsApp, só admin).
 export async function GET() {
   const p = await perfilApi("admin");
@@ -15,20 +24,21 @@ export async function GET() {
     supa.from("whatsapp_conexao").select("estado, qr, numero, aviso, visto_em").eq("id", CHIP).maybeSingle(),
     supa.from("whatsapp_mensagens").select(`id, telefone, direcao, origem, texto, status, erro, criada_em, leads(nome)${multi ? ", conexao_id" : ""}`)
       .order("criada_em", { ascending: false }).limit(30),
-    multi
-      ? supa.from("whatsapp_conexao").select("id, ativa, estado, numero, aviso, visto_em, pedido_em, vendedores(nome)").neq("id", CHIP).order("id")
-      : Promise.resolve({ data: [] }),
+    multi ? numerosDosConsultores() : Promise.resolve([]),
   ]);
   if (conexao.error) return NextResponse.json({ sqlFaltando: true });
   const agora = Date.now();
   const recente = (iso?: string | null) => !!iso && agora - new Date(iso).getTime() < LIMITE_ONLINE_SEG * 1000;
-  type Linha = { id: number; ativa: boolean; estado: string; numero: string | null; aviso: string | null; visto_em: string | null; pedido_em: string | null; vendedores: { nome: string } | null };
+  type Linha = {
+    id: number; ativa: boolean; estado: string; numero: string | null; aviso: string | null; visto_em: string | null; pedido_em: string | null;
+    vendedores: { nome: string } | null; ia_para?: string | null;
+  };
   return NextResponse.json({
     ...conexao.data,
     online: recente(conexao.data?.visto_em),
     mensagens: mensagens.data ?? [],
-    consultores: ((consultores.data ?? []) as unknown as Linha[]).filter((c) => c.ativa).map((c) => ({
-      id: c.id, nome: c.vendedores?.nome ?? "Consultor que saiu do CRM", numero: c.numero, aviso: c.aviso,
+    consultores: (consultores as unknown as Linha[]).filter((c) => c.ativa).map((c) => ({
+      id: c.id, nome: c.vendedores?.nome ?? "Consultor que saiu do CRM", numero: c.numero, aviso: c.aviso, iaPara: c.ia_para ?? null,
       situacao: recente(c.visto_em) && c.estado === "conectado" ? "conectado"
         : c.pedido_em && agora - new Date(c.pedido_em).getTime() < PEDIDO_VALE_MS ? "conectando" : "fora",
     })),
