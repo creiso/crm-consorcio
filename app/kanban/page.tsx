@@ -4,9 +4,11 @@ import { STATUSES, LeadStatus, brl } from "@/lib/supabase";
 import Avatar from "../Avatar";
 import { textoFormulario } from "@/lib/texto";
 import { MAX_OBS_DESCARTE, MOTIVOS_DESCARTE, nomeDoMotivo } from "@/lib/descarte";
-import { diasAteFechar, textoDias } from "@/lib/cotas";
+import { diasAteFechar, nomeDoTipo, textoDias, tipoDoInteresse } from "@/lib/cotas";
+import { haQuanto } from "@/lib/followup";
 import ConversaWhatsapp from "./ConversaWhatsapp";
 import { CotasDoLead, PagamentoModal } from "./Cotas";
+import { FollowUp } from "./FollowUp";
 
 type Lead = {
   id: string; nome: string; telefone: string | null; email: string | null; cidade: string | null;
@@ -20,6 +22,10 @@ type Lead = {
   whatsapp_status?: string | null; whatsapp_motivo?: string | null;
   motivo_descarte?: string | null; descarte_obs?: string | null;
   fechado_em?: string | null; pago_em?: string | null;
+  origem?: string | null;
+  // follow-up (SQL 023): sem o SQL esses campos não vêm
+  valor_proposta?: number | null; tipo_interesse?: string | null;
+  qtd_ligacoes?: number; qtd_mensagens?: number; qtd_observacoes?: number; ultimo_contato_em?: string | null;
   dados_extras: Record<string, unknown> | null;
 };
 type CorpoReuniao = { status?: "reuniao"; reuniao: { acao: "agendar" | "feita" | "nao_compareceu"; em?: string } };
@@ -46,6 +52,25 @@ const renda = (l: Lead) => textoFormulario(l.renda ?? extra(l, ["renda", "salari
 const conhece = (l: Lead) => textoFormulario(l.conhece_consorcio ?? extra(l, ["conhece", "sabe como funciona"]));
 const valorConsorcio = (l: Lead) => (l.valor_pretendido ? brl(Number(l.valor_pretendido)) : textoFormulario(l.valor_consorcio));
 const plataforma = (l: Lead) => (l.plataforma ? PLATAFORMA[l.plataforma] ?? l.plataforma : null);
+const origemDoLead = (l: Lead) => plataforma(l) ?? (l.origem === "avapro" ? "AvaPro" : null);
+// tipo de interesse escolhido no follow-up; sem ele, o que a pessoa disse no formulário
+function interesseDoLead(l: Lead) {
+  const tipo = nomeDoTipo(l.tipo_interesse) ?? nomeDoTipo(tipoDoInteresse(l.interesse));
+  if (tipo) return tipo;
+  const t = (l.interesse ?? "").trim();
+  return t.length > 22 ? `${t.slice(0, 21)}…` : t || null;
+}
+// etiquetas do card e do topo do lead: valor da proposta, tipo de interesse e de onde veio
+function etiquetas(l: Lead) {
+  const lista: { classe: string; texto: string; titulo: string }[] = [];
+  if (l.valor_proposta) lista.push({ classe: "valor", texto: brl(Number(l.valor_proposta)), titulo: "Valor da proposta" });
+  const interesse = interesseDoLead(l);
+  if (interesse) lista.push({ classe: "tipo", texto: interesse, titulo: "Tipo de interesse" });
+  const origem = origemDoLead(l);
+  if (origem) lista.push({ classe: "origem", texto: origem, titulo: "De onde veio o lead" });
+  return lista;
+}
+const ETAPAS_ATIVAS = ["lead", "atendimento", "reuniao", "proposta", "fechamento"];
 const simNao = (v: unknown) => (String(v).toLowerCase() === "true" ? "sim" : String(v).toLowerCase() === "false" ? "não" : null);
 
 // Quando o lead foi criado de verdade (created_time da planilha); sem isso, quando entrou no sistema.
@@ -70,7 +95,8 @@ function falta(iso: string) {
   const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
   if (min < 60) return `em ${Math.max(min, 1)} min`;
   if (min < 24 * 60) return `em ${Math.round(min / 60)} h`;
-  return `em ${Math.round(min / 1440)} dias`;
+  const dias = Math.round(min / 1440);
+  return dias === 1 ? "em 1 dia" : `em ${dias} dias`;
 }
 const reuniaoPassou = (l: Lead) => !!l.reuniao_em && new Date(l.reuniao_em).getTime() <= Date.now();
 const fechou = (l: Lead) => !!l.fechado_em && (l.status === "fechamento" || l.status === "pago");
@@ -271,9 +297,10 @@ export default function Kanban() {
               >
                 <h3>{s.label} <span>{total}</span></h3>
                 {items.map((l) => {
-                  const valor = valorConsorcio(l);
-                  const rendaLead = valor ? null : renda(l);
-                  const origem = plataforma(l);
+                  const chips = etiquetas(l);
+                  // com proposta, o valor dela já está na etiqueta; sem, mostra o que o cliente pediu
+                  const valor = l.valor_proposta ? null : valorConsorcio(l);
+                  const rendaLead = valor || l.valor_proposta ? null : renda(l);
                   const wa = whatsapp(l.telefone);
                   return (
                     <div
@@ -290,9 +317,24 @@ export default function Kanban() {
                         {l.whatsapp_status === "aguardando" && <span className="badge-wa" title={l.whatsapp_motivo ?? "Cliente esperando resposta no WhatsApp"}>🔔 WhatsApp</span>}
                         {l.whatsapp_status === "ia" && <span title="A IA está respondendo no WhatsApp">🤖</span>}
                       </div>
+                      {chips.length > 0 && (
+                        <div className="lead-chips">
+                          {chips.map((c) => <span key={c.classe} className={`etq ${c.classe}`} title={c.titulo}>{c.texto}</span>)}
+                        </div>
+                      )}
                       {valor && <div className="lead-valor">{valor}</div>}
                       {rendaLead && <div className="lead-valor"><span className="lead-rotulo">Renda</span> {rendaLead}</div>}
                       {l.cidade && <small>📍 {l.cidade}</small>}
+                      {l.qtd_ligacoes !== undefined && (
+                        <div className="lead-contatos" title="Ligações, mensagens e observações registradas no follow-up">
+                          <span>📞 {l.qtd_ligacoes}</span>
+                          <span>💬 {l.qtd_mensagens ?? 0}</span>
+                          <span>📝 {l.qtd_observacoes ?? 0}</span>
+                          {l.ultimo_contato_em
+                            ? <em title={`Último contato: ${fmtData(new Date(l.ultimo_contato_em))}`}>{haQuanto(l.ultimo_contato_em)}</em>
+                            : ETAPAS_ATIVAS.includes(l.status) && <em className="sem">sem contato</em>}
+                        </div>
+                      )}
                       {l.status === "descarte" && nomeDoMotivo(l.motivo_descarte) && <span className="chip-descarte">{nomeDoMotivo(l.motivo_descarte)}</span>}
                       {fechou(l) && <span className="chip-fechou" title="Do dia em que o lead chegou até o fechamento">⏱ Fechou em {textoDias(diasAteFechar(criadoEm(l), l.fechado_em!))}</span>}
                       {l.status === "reuniao" && (
@@ -301,9 +343,10 @@ export default function Kanban() {
                           onRemarcar={() => setReuniaoLead({ lead: l, modo: "agendar" })} />
                       )}
                       <div className="lead-rodape">
-                        <small>{fmtData(criadoEm(l))}{origem ? ` · ${origem}` : ""}</small>
+                        <small title="Quando o lead chegou">{fmtData(criadoEm(l))}</small>
                         <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
                           {wa && <a href={wa} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="WhatsApp" className="ico-wa">💬</a>}
+                          {lider && l.vendedores && <span className="lead-dono">{l.vendedores.nome.split(" ")[0]}</span>}
                           {l.vendedores
                             ? <Avatar nome={l.vendedores.nome} foto={l.vendedores.foto_url} />
                             : <span className="avatar vazio" title="Sem consultor">!</span>}
@@ -327,6 +370,7 @@ export default function Kanban() {
         <Detalhe
           lead={leadAberto} lider={lider} mostrarEquipe={papel === "admin"} vendedores={vendedores} nomeEquipe={nomeEquipe}
           onClose={() => setAberto(null)}
+          onMudou={load}
           onStatus={(status) => mover(leadAberto.id, status)}
           onVendedor={(vendedor_id) => patch(leadAberto.id, { vendedor_id: vendedor_id || null })}
           onReuniao={(modo) => setReuniaoLead({ lead: leadAberto, modo })}
@@ -361,11 +405,12 @@ export default function Kanban() {
   );
 }
 
-// Painel lateral com os dados do lead.
-// Admin e coordenador (líderes) trocam o vendedor; o coordenador só recebe a lista da equipe dele.
-function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, onStatus, onVendedor, onReuniao, onReuniaoFeita, onDescarte, onPagamento, salvar }: {
+// Lead aberto no meio da tela: o follow-up (proposta, contadores e observações) à esquerda e os dados à direita;
+// no celular, um embaixo do outro. Admin e coordenador (líderes) trocam o vendedor; o coordenador só
+// recebe a lista da equipe dele.
+function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, onMudou, onStatus, onVendedor, onReuniao, onReuniaoFeita, onDescarte, onPagamento, salvar }: {
   lead: Lead; lider: boolean; mostrarEquipe: boolean; vendedores: Vendedor[]; nomeEquipe: (id?: string | null) => string | undefined;
-  onClose: () => void; onStatus: (s: LeadStatus) => void; onVendedor: (id: string) => void;
+  onClose: () => void; onMudou: () => void; onStatus: (s: LeadStatus) => void; onVendedor: (id: string) => void;
   onReuniao: (modo: "agendar" | "nao_compareceu") => void; onReuniaoFeita: () => void;
   onDescarte: () => void; onPagamento: () => void; salvar: (corpo: Record<string, unknown>) => Promise<string | null>;
 }) {
@@ -388,122 +433,138 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
     <div className="det-linha"><span>{rotulo}</span><b>{valor || "—"}</b></div>
   );
 
+  const etapa = STATUSES.find((s) => s.id === lead.status)?.label ?? lead.status;
+
   return (
-    <div className="drawer-bg" onClick={onClose}>
-      <aside className="drawer" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
-          <h2 style={{ margin: 0, fontSize: 20 }}>{lead.nome}</h2>
-          <span style={{ display: "flex", gap: 6 }}>
+    <div className="modal-bg lead-modal-bg" onClick={onClose}>
+      <div className="lead-modal" role="dialog" aria-modal="true" aria-labelledby="lead-modal-nome" onClick={(e) => e.stopPropagation()}>
+        <header className="lead-modal-topo">
+          <div className="lead-modal-titulo">
+            <h2 id="lead-modal-nome">{lead.nome}</h2>
+            <div className="lead-chips">
+              <span className="etq etapa">{etapa}</span>
+              {etiquetas(lead).map((c) => <span key={c.classe} className={`etq ${c.classe}`} title={c.titulo}>{c.texto}</span>)}
+            </div>
+            <small>Chegou em {fmtData(criadoEm(lead), true)} · {lead.vendedores?.nome ?? "sem consultor"}</small>
+          </div>
+          <div className="lead-modal-acoes">
+            {wa && <a className="btn btn-wa" href={wa} target="_blank" rel="noreferrer">💬 WhatsApp</a>}
             {!editando && <button className="btn secondary" onClick={() => setEditando(true)}>✏️ Editar</button>}
-            <button className="btn secondary" onClick={onClose} aria-label="Fechar">✕</button>
-          </span>
-        </div>
+          </div>
+          <button className="btn secondary lead-modal-fechar" onClick={onClose} aria-label="Fechar">✕</button>
+        </header>
 
-        {wa && <a className="btn btn-wa" href={wa} target="_blank" rel="noreferrer">💬 Chamar no WhatsApp</a>}
+        <div className="lead-modal-corpo">
+          <div className="lead-modal-col">
+            <FollowUp key={lead.id} lead={lead} onMudou={onMudou} salvarProposta={(proposta) => salvar({ proposta })} />
+          </div>
 
-        <ConversaWhatsapp leadId={lead.id} status={lead.whatsapp_status} motivo={lead.whatsapp_motivo} />
+          <div className="lead-modal-col lado">
+            <ConversaWhatsapp leadId={lead.id} status={lead.whatsapp_status} motivo={lead.whatsapp_motivo} />
 
-        {editando ? (
-          <EditarLead lead={lead} onCancelar={() => setEditando(false)}
-            salvar={async (dados) => {
-              const erro = await salvar({ dados });
-              if (!erro) setEditando(false);
-              return erro;
-            }} />
-        ) : (
-          <section>
-            {linha("Valor do consórcio", valorConsorcio(lead))}
-            {linha("Renda mensal", renda(lead))}
-            {linha("Cidade", lead.cidade)}
-            {linha("Conhece consórcio", conhece(lead))}
-            {linha("Criado em", fmtData(criadoEm(lead), true) + " (Brasília)")}
-            {linha("Telefone", lead.telefone)}
-            {linha("E-mail", lead.email)}
-            {lead.interesse && linha("Interesse", lead.interesse)}
-            {lead.observacoes && linha("Observações", lead.observacoes)}
-          </section>
-        )}
-
-        {lead.status === "descarte" && (
-          <section style={{ display: "grid", gap: 6 }}>
-            <div className="det-label">Motivo do descarte</div>
-            <b style={{ fontWeight: 500 }}>{nomeDoMotivo(lead.motivo_descarte) ?? "Não informado"}</b>
-            {lead.descarte_obs && <small style={{ color: "var(--muted)", overflowWrap: "anywhere" }}>{lead.descarte_obs}</small>}
-            <div><button className="btn secondary" onClick={onDescarte}>{lead.motivo_descarte ? "Trocar motivo" : "Informar motivo"}</button></div>
-          </section>
-        )}
-
-        {fechou(lead) && (
-          <section>
-            <div className="det-label" style={{ marginBottom: 4 }}>Fechamento</div>
-            {linha("Chegou em", diaCurto(criadoEm(lead).toISOString()))}
-            {linha("Fechou em", diaCurto(lead.fechado_em!))}
-            {linha("Tempo até o fechamento", textoDias(diasAteFechar(criadoEm(lead), lead.fechado_em!)))}
-            {lead.pago_em && lead.status === "pago" && linha("1ª parcela paga em", diaCurto(lead.pago_em))}
-          </section>
-        )}
-
-        {(lead.status === "fechamento" || lead.status === "pago") && (
-          <CotasDoLead leadId={lead.id} pago={lead.status === "pago"} atualizadoEm={lead.updated_at} onEditar={onPagamento} />
-        )}
-
-        {lead.reuniao_em && lead.reuniao_status && (
-          <section>
-            <div className="det-label" style={{ marginBottom: 6 }}>Reunião</div>
-            <SeloReuniao lead={lead} onFeita={onReuniaoFeita} onNaoVeio={() => onReuniao("nao_compareceu")} onRemarcar={() => onReuniao("agendar")} />
-            {!!lead.reuniao_remarcacoes && <small style={{ color: "var(--muted)", display: "block", marginTop: 6 }}>Remarcada {lead.reuniao_remarcacoes}×</small>}
-            {lead.reuniao_status === "agendada" && !reuniaoPassou(lead) && (
-              <div className="reuniao-acoes"><button onClick={() => onReuniao("agendar")}>Alterar horário</button></div>
+            {editando ? (
+              <EditarLead lead={lead} onCancelar={() => setEditando(false)}
+                salvar={async (dados) => {
+                  const erro = await salvar({ dados });
+                  if (!erro) setEditando(false);
+                  return erro;
+                }} />
+            ) : (
+              <section>
+                <div className="det-label" style={{ marginBottom: 4 }}>Dados do lead</div>
+                {linha("Valor pedido", valorConsorcio(lead))}
+                {linha("Renda mensal", renda(lead))}
+                {linha("Cidade", lead.cidade)}
+                {linha("Conhece consórcio", conhece(lead))}
+                {linha("Criado em", fmtData(criadoEm(lead), true) + " (Brasília)")}
+                {linha("Telefone", lead.telefone)}
+                {linha("E-mail", lead.email)}
+                {lead.interesse && linha("Interesse", lead.interesse)}
+              </section>
             )}
-          </section>
-        )}
 
-        {temOrigem && (
-          <section>
-            <div className="det-label" style={{ marginBottom: 4 }}>Origem do lead</div>
-            {linha("Plataforma", [plataforma(lead), organico === "sim" ? "orgânico" : organico === "não" ? "anúncio pago" : null].filter(Boolean).join(" · "))}
-            {lead.campanha && linha("Campanha", lead.campanha)}
-            {lead.conjunto && linha("Conjunto", lead.conjunto)}
-            {lead.anuncio && linha("Anúncio", lead.anuncio)}
-            {lead.formulario && linha("Formulário", lead.formulario)}
-          </section>
-        )}
+            {lead.status === "descarte" && (
+              <section style={{ display: "grid", gap: 6 }}>
+                <div className="det-label">Motivo do descarte</div>
+                <b style={{ fontWeight: 500 }}>{nomeDoMotivo(lead.motivo_descarte) ?? "Não informado"}</b>
+                {lead.descarte_obs && <small style={{ color: "var(--muted)", overflowWrap: "anywhere" }}>{lead.descarte_obs}</small>}
+                <div><button className="btn secondary" onClick={onDescarte}>{lead.motivo_descarte ? "Trocar motivo" : "Informar motivo"}</button></div>
+              </section>
+            )}
 
-        <section style={{ display: "grid", gap: 8 }}>
-          <label className="det-label">Etapa</label>
-          <select value={lead.status} onChange={(e) => onStatus(e.target.value as LeadStatus)}>
-            {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-          {mostrarEquipe && <>
-            <label className="det-label">Equipe</label>
-            <b>{lead.equipes?.nome ?? "Sem equipe"}</b>
-          </>}
-          <label className="det-label">Consultor</label>
-          {lider ? (
-            <select value={lead.vendedor_id ?? ""} onChange={(e) => onVendedor(e.target.value)}
-              style={{ borderColor: lead.vendedor_id ? "#ccc" : "#e3262f" }}>
-              <option value="">⚠ Sem consultor</option>
-              {vendedores.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.nome}{v.papel === "coordenador" ? " (coord.)" : ""}{mostrarEquipe && nomeEquipe(v.equipe_id) ? ` — ${nomeEquipe(v.equipe_id)}` : ""}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Avatar nome={lead.vendedores?.nome} foto={lead.vendedores?.foto_url} tamanho={28} />
-              <b>{lead.vendedores?.nome ?? "—"}</b>
-            </span>
-          )}
-        </section>
+            {fechou(lead) && (
+              <section>
+                <div className="det-label" style={{ marginBottom: 4 }}>Fechamento</div>
+                {linha("Chegou em", diaCurto(criadoEm(lead).toISOString()))}
+                {linha("Fechou em", diaCurto(lead.fechado_em!))}
+                {linha("Tempo até o fechamento", textoDias(diasAteFechar(criadoEm(lead), lead.fechado_em!)))}
+                {lead.pago_em && lead.status === "pago" && linha("1ª parcela paga em", diaCurto(lead.pago_em))}
+              </section>
+            )}
 
-        {outros.length > 0 && (
-          <details>
-            <summary className="det-label" style={{ cursor: "pointer" }}>Outros dados da planilha ({outros.length})</summary>
-            {outros.map(([k, v]) => linha(k, String(v)))}
-          </details>
-        )}
-      </aside>
+            {(lead.status === "fechamento" || lead.status === "pago") && (
+              <CotasDoLead leadId={lead.id} pago={lead.status === "pago"} atualizadoEm={lead.updated_at} onEditar={onPagamento} />
+            )}
+
+            {lead.reuniao_em && lead.reuniao_status && (
+              <section>
+                <div className="det-label" style={{ marginBottom: 6 }}>Reunião</div>
+                <SeloReuniao lead={lead} onFeita={onReuniaoFeita} onNaoVeio={() => onReuniao("nao_compareceu")} onRemarcar={() => onReuniao("agendar")} />
+                {!!lead.reuniao_remarcacoes && <small style={{ color: "var(--muted)", display: "block", marginTop: 6 }}>Remarcada {lead.reuniao_remarcacoes}×</small>}
+                {lead.reuniao_status === "agendada" && !reuniaoPassou(lead) && (
+                  <div className="reuniao-acoes"><button onClick={() => onReuniao("agendar")}>Alterar horário</button></div>
+                )}
+              </section>
+            )}
+
+            {temOrigem && (
+              <section>
+                <div className="det-label" style={{ marginBottom: 4 }}>Origem do lead</div>
+                {linha("Plataforma", [plataforma(lead), organico === "sim" ? "orgânico" : organico === "não" ? "anúncio pago" : null].filter(Boolean).join(" · "))}
+                {lead.campanha && linha("Campanha", lead.campanha)}
+                {lead.conjunto && linha("Conjunto", lead.conjunto)}
+                {lead.anuncio && linha("Anúncio", lead.anuncio)}
+                {lead.formulario && linha("Formulário", lead.formulario)}
+              </section>
+            )}
+
+            <section style={{ display: "grid", gap: 8 }}>
+              <label className="det-label">Etapa</label>
+              <select value={lead.status} onChange={(e) => onStatus(e.target.value as LeadStatus)}>
+                {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+              {mostrarEquipe && <>
+                <label className="det-label">Equipe</label>
+                <b>{lead.equipes?.nome ?? "Sem equipe"}</b>
+              </>}
+              <label className="det-label">Consultor</label>
+              {lider ? (
+                <select value={lead.vendedor_id ?? ""} onChange={(e) => onVendedor(e.target.value)}
+                  style={{ borderColor: lead.vendedor_id ? "#ccc" : "#e3262f" }}>
+                  <option value="">⚠ Sem consultor</option>
+                  {vendedores.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.nome}{v.papel === "coordenador" ? " (coord.)" : ""}{mostrarEquipe && nomeEquipe(v.equipe_id) ? ` — ${nomeEquipe(v.equipe_id)}` : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Avatar nome={lead.vendedores?.nome} foto={lead.vendedores?.foto_url} tamanho={28} />
+                  <b>{lead.vendedores?.nome ?? "—"}</b>
+                </span>
+              )}
+            </section>
+
+            {outros.length > 0 && (
+              <details>
+                <summary className="det-label" style={{ cursor: "pointer" }}>Outros dados da planilha ({outros.length})</summary>
+                {outros.map(([k, v]) => linha(k, String(v)))}
+              </details>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

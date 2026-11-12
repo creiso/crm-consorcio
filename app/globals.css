@@ -170,9 +170,24 @@ span.tag { cursor: default; }
 .avatar { width: 24px; height: 24px; border-radius: 50%; background: #334155; color: #fff; font-size: 10px; font-weight: 600;
   display: grid; place-items: center; overflow: hidden; flex-shrink: 0; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
-.avatar.vazio { background: #e3262f; }
+/* padding 0: a classe .vazio (aviso de lista vazia do painel) não pode esticar o avatar */
+.avatar.vazio { background: #e3262f; padding: 0; }
 .ico-wa { text-decoration: none; font-size: 15px; }
 .btn.mais { width: 100%; font-size: 12px; border-radius: 8px; }
+/* etiquetas do card e do lead aberto: valor da proposta, tipo de interesse, origem e etapa */
+.lead-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.etq { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; font-weight: 600; line-height: 1.5; padding: 1px 7px; border-radius: 6px; }
+.etq.valor { background: #e7efff; color: #1d4fb8; }
+.etq.tipo { background: #eef0f3; color: #475569; }
+.etq.origem { background: #e3f6ea; color: #13723b; }
+.etq.etapa { background: var(--brand-soft); color: var(--brand-hover); }
+/* follow-up no card: ligações, mensagens, observações e quando foi o último contato */
+.lead-contatos { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 6px; padding-top: 6px;
+  border-top: 1px dashed var(--line); font-size: 12px; color: #475569; font-variant-numeric: tabular-nums; }
+.lead-contatos em { font-style: normal; margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.lead-contatos em.sem { color: #b4232c; font-weight: 600; }
+.lead-dono { font-size: 11px; color: var(--muted); white-space: nowrap; }
 
 /* reunião agendada: sempre ícone + texto, nunca só cor */
 .reuniao { margin-top: 6px; font-size: 12px; font-weight: 600; padding: 5px 8px; border-radius: 8px; line-height: 1.35; }
@@ -210,10 +225,35 @@ span.tag { cursor: default; }
 .ao-vivo i { width: 8px; height: 8px; border-radius: 50%; background: #1fa34a; animation: pulsa 2s infinite; }
 @keyframes pulsa { 50% { opacity: .3; } }
 
-.drawer-bg { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 10; }
-.drawer { position: absolute; right: 0; top: 0; bottom: 0; width: min(420px, 100%); background: #fff; padding: 20px;
-  overflow-y: auto; display: grid; gap: 16px; align-content: start; box-shadow: -4px 0 20px rgba(0,0,0,.12); animation: desliza .2s ease-out; }
-@keyframes desliza { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* lead aberto no meio da tela: follow-up à esquerda, dados à direita (um embaixo do outro em tela estreita) */
+.lead-modal { background: var(--surface); border-radius: 14px; width: min(1100px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px);
+  overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 24px 60px rgba(15,23,42,.28); animation: surge .18s ease-out; }
+@keyframes surge { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.lead-modal-topo { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  padding: 16px 20px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.lead-modal-titulo { display: grid; gap: 6px; min-width: 0; }
+.lead-modal-titulo h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.lead-modal-titulo .lead-chips { margin-top: 0; }
+.lead-modal-titulo small { color: var(--muted); font-size: 12px; }
+.lead-modal-titulo { flex: 1 1 0; }
+.lead-modal-acoes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
+.lead-modal-acoes .btn, .lead-modal-fechar { padding: 7px 12px; }
+.lead-modal-fechar { flex-shrink: 0; }
+.lead-modal-corpo { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.lead-modal-col { padding: 16px 20px 20px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+.lead-modal-col.lado { border-left: 1px solid var(--line); background: #fafbfc; }
+@media (max-width: 860px) {
+  .lead-modal-corpo { grid-template-columns: minmax(0, 1fr); }
+  .lead-modal-col.lado { border-left: 0; border-top: 1px solid var(--line); }
+}
+/* celular: a janela ocupa a tela; nome e ✕ em cima, WhatsApp e Editar na linha de baixo */
+@media (max-width: 640px) {
+  .modal-bg.lead-modal-bg { padding: 0; }
+  .lead-modal { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+  .lead-modal-topo { flex-wrap: wrap; padding: 12px 14px 10px; row-gap: 10px; }
+  .lead-modal-acoes { order: 2; flex-basis: 100%; justify-content: flex-start; }
+  .lead-modal-col { padding: 14px; }
+}
 .det-linha { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
 .det-linha span { color: #666; }
 .det-linha b { font-weight: 500; text-align: right; word-break: break-word; }
@@ -371,3 +411,44 @@ span.tag { cursor: default; }
 @media (max-width: 520px) { .cota-campos, .cota-campos.dois { grid-template-columns: 1fr; } }
 .editar-lead { display: grid; gap: 8px; }
 .editar-lead label { display: grid; gap: 4px; font-size: 12px; color: #666; }
+
+/* follow-up do lead (SQL 023): proposta, contadores, nova anotação e histórico */
+.follow-proposta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; align-items: start;
+  padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
+.follow-proposta .cota-campo small { color: var(--muted); font-size: 11px; }
+.follow-proposta .seg { flex-wrap: wrap; }
+.follow-proposta-rodape { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 520px) { .follow-proposta { grid-template-columns: minmax(0, 1fr); } }
+.follow { display: grid; gap: 12px; }
+.follow-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+.follow-topo h3 { margin: 0; font-size: 16px; color: var(--ink); }
+.follow-topo small { color: var(--muted); font-size: 12px; }
+.follow-contadores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.follow-contador { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.follow-contador b { font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.follow-contador span { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .follow-contador { padding: 8px 10px; } }
+.follow-contador.ligacao { border-top: 3px solid var(--teal); }
+.follow-contador.mensagem { border-top: 3px solid #19b866; }
+.follow-contador.observacao { border-top: 3px solid var(--brand); }
+.follow-novo { display: grid; gap: 8px; }
+.follow-novo textarea { resize: vertical; min-height: 76px; }
+.follow-botoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.follow-botoes .btn { flex: 1 1 150px; padding: 8px 10px; font-size: 13px; }
+.follow-dica { color: var(--muted); font-size: 12px; }
+.follow-erro { color: #b4232c; font-size: 12px; }
+.follow-ok { color: #1a7f37; font-size: 12px; }
+.follow-aviso { background: #fff4d6; color: #7a4f00; font-size: 13px; font-weight: 600; padding: 10px 12px; border-radius: 10px; }
+.follow-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.follow-item { display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--line);
+  border-radius: 8px; background: var(--surface); font-size: 13px; }
+.follow-item.ligacao { border-left-color: var(--teal); }
+.follow-item.mensagem { border-left-color: #19b866; }
+.follow-item.observacao { border-left-color: var(--brand); }
+.follow-item.fixo { border-left-color: #e0a100; background: #fffcf3; }
+.follow-item-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.follow-item-topo b { color: var(--text); font-weight: 600; }
+.follow-item p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.follow-apagar { margin-left: 10px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--muted);
+  text-decoration: underline; cursor: pointer; }
+.follow-apagar:hover { color: #b4232c; }

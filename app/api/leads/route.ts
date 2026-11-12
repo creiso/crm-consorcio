@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db, STATUSES } from "@/lib/supabase";
 import { perfilApi } from "@/lib/auth";
 import { erroDoDescarte } from "@/lib/descarte";
+import { lerProposta } from "@/lib/followup";
 import { parseValor } from "@/lib/leads";
 
 export const dynamic = "force-dynamic";
@@ -100,8 +101,9 @@ const NOVOS_CAMPOS = ["motivo_descarte", "descarte_obs", "descartado_em", "campo
 export async function PATCH(req: Request) {
   const p = await perfilApi();
   if (p instanceof NextResponse) return p;
-  const { id, status, vendedor_id, reuniao, descarte, dados } = await req.json() as {
+  const { id, status, vendedor_id, reuniao, descarte, dados, proposta } = await req.json() as {
     id: string; status?: string; vendedor_id?: string | null; reuniao?: AcaoReuniao; descarte?: Descarte; dados?: Record<string, unknown>;
+    proposta?: { valor?: unknown; tipo?: unknown };
   };
   const supa = db();
 
@@ -142,6 +144,12 @@ export async function PATCH(req: Request) {
     // marca o que foi corrigido à mão: a sincronização da planilha não volta esses campos
     if (mudou.length) patch.campos_editados = [...new Set([...(atual?.campos_editados ?? []), ...mudou])];
   }
+  // valor da proposta e tipo de interesse (SQL 023), no follow-up do lead
+  if (proposta && typeof proposta === "object") {
+    const lida = lerProposta(proposta);
+    if ("erro" in lida) return NextResponse.json({ error: lida.erro }, { status: 400 });
+    Object.assign(patch, lida.patch);
+  }
   if (reuniao) {
     const r = await acaoReuniao(id, reuniao, lead!.vendedor_id, lead!.equipe_id);
     if ("erro" in r) return NextResponse.json({ error: r.erro }, { status: 400 });
@@ -168,6 +176,8 @@ export async function PATCH(req: Request) {
     ({ error } = Object.keys(semNovos).length ? await supa.from("leads").update(semNovos).eq("id", id) : { error: null });
     aviso = "Rode o SQL 019_editar_lead_e_descarte.sql no Supabase: sem ele o motivo do descarte não é guardado e a planilha pode desfazer a edição.";
   }
+  if (error && /valor_proposta|tipo_interesse/.test(error.message))
+    return NextResponse.json({ error: "Rode o SQL 023_follow_up.sql no Supabase para salvar a proposta." }, { status: 503 });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, aviso });
 }

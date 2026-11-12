@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { brl } from "@/lib/supabase";
-import { MAX_COTAS, PLANOS, TIPOS_COTA, erroDaCota, hojeEmBrasilia, lerValor, nomeDoPlano, nomeDoTipo } from "@/lib/cotas";
+import { MAX_COTAS, PLANOS, TIPOS_COTA, erroDaCota, hojeEmBrasilia, lerValor, nomeDoPlano, nomeDoTipo, tipoDoInteresse } from "@/lib/cotas";
 
 // Cotas do cliente: lista no painel do lead e a janela de Pagamento efetuado (uma ou várias cotas).
 
@@ -14,21 +14,15 @@ type Linha = {
   id?: string; tipo: string; grupo: string; cota: string; contrato: string; valor: string;
   data_fechamento: string; data_primeira_parcela: string; com_seguro: boolean | null; plano: string;
 };
-type LeadPagamento = { id: string; nome: string; vendedor_id: string | null; valor_pretendido: number | null; interesse: string | null; fechado_em?: string | null };
+type LeadPagamento = {
+  id: string; nome: string; vendedor_id: string | null; valor_pretendido: number | null; interesse: string | null; fechado_em?: string | null;
+  valor_proposta?: number | null; tipo_interesse?: string | null;
+};
 type Vendedor = { id: string; nome: string };
 
 const dataBR = (dia: string | null) => (dia ? dia.split("-").reverse().join("/") : "—");
 const diaDoHorario = (iso: string | null | undefined) => (iso ? hojeEmBrasilia(new Date(iso)) : null);
 const valorNaTela = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-// tipo pelo que a pessoa disse que queria (formulário), quando dá para saber
-function tipoDoInteresse(interesse: string | null) {
-  const t = (interesse ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  if (/imovel|casa|apartamento|terreno/.test(t)) return "imovel";
-  if (/carro|auto|veiculo|moto|caminhao/.test(t)) return "automovel";
-  if (/servico/.test(t)) return "servicos";
-  return "";
-}
 
 async function lerCotas(leadId: string) {
   const r = await fetch(`/api/vendas?lead=${leadId}`, { cache: "no-store" });
@@ -75,9 +69,11 @@ export function PagamentoModal({ lead, vendedores, escolheConsultor, onClose, on
   lead: LeadPagamento; vendedores: Vendedor[]; escolheConsultor: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const hoje = hojeEmBrasilia();
+  // a primeira cota já vem com o tipo de interesse e o valor da proposta (ou o que o cliente pediu no formulário)
+  const valorInicial = lead.valor_proposta ?? lead.valor_pretendido;
   const vazia = (base?: Linha): Linha => ({
-    tipo: base?.tipo ?? tipoDoInteresse(lead.interesse), grupo: "", cota: "", contrato: "",
-    valor: base ? "" : lead.valor_pretendido ? valorNaTela(Number(lead.valor_pretendido)) : "",
+    tipo: base?.tipo ?? (lead.tipo_interesse || tipoDoInteresse(lead.interesse)), grupo: "", cota: "", contrato: "",
+    valor: base ? "" : valorInicial ? valorNaTela(Number(valorInicial)) : "",
     data_fechamento: base?.data_fechamento ?? diaDoHorario(lead.fechado_em) ?? hoje,
     data_primeira_parcela: base?.data_primeira_parcela ?? hoje,
     com_seguro: base?.com_seguro ?? null, plano: base?.plano ?? "",

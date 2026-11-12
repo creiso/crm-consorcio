@@ -24,6 +24,15 @@ export type Cota = {
 export const nomeDoTipo = (id: string | null | undefined) => TIPOS_COTA.find((t) => t.id === id)?.label ?? null;
 export const nomeDoPlano = (id: string | null | undefined) => PLANOS.find((p) => p.id === id)?.label ?? null;
 
+// tipo pelo que a pessoa disse que queria (formulário ou AvaPro), quando dá para saber
+export function tipoDoInteresse(interesse: string | null | undefined) {
+  const t = (interesse ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  if (/imovel|casa|apartamento|terreno/.test(t)) return "imovel";
+  if (/carro|auto|veiculo|moto|caminhao/.test(t)) return "automovel";
+  if (/servico/.test(t)) return "servicos";
+  return "";
+}
+
 // "150.000,00", "R$ 150.000", "150000" e 150000 viram 150000
 export function lerValor(v: unknown) {
   if (typeof v === "number") return Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
