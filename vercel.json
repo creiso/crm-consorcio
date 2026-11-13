@@ -1,4 +1,5 @@
 {
+  "framework": "nextjs",
   "regions": ["pdx1"],
   "crons": [{ "path": "/api/sheets-sync", "schedule": "0 11 * * *" }]
 }
