@@ -3,7 +3,7 @@ import { db, STATUSES } from "@/lib/supabase";
 import { perfilApi } from "@/lib/auth";
 import { erroDoDescarte } from "@/lib/descarte";
 import { lerProposta } from "@/lib/followup";
-import { parseValor } from "@/lib/leads";
+import { parseValor, variacoesTelefone } from "@/lib/leads";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +93,48 @@ function lerDados(d: Record<string, unknown>) {
       observacoes: curto(d.observacoes, 2000),
     } as Record<(typeof EDITAVEIS)[number], string | number | null>,
   };
+}
+
+// Lead cadastrado à mão (botão "Novo lead"): entra em Novo. O consultor fica dono do que cadastra;
+// admin e coordenador escolhem o consultor (o coordenador só da equipe dele) ou deixam na fila.
+const PLATAFORMAS_MANUAIS = ["ig", "fb", "wa"];
+export async function POST(req: Request) {
+  const p = await perfilApi();
+  if (p instanceof NextResponse) return p;
+  const corpo = await req.json().catch(() => null) as { dados?: Record<string, unknown>; plataforma?: unknown; vendedor_id?: unknown } | null;
+  const lido = lerDados(corpo?.dados ?? {});
+  if ("erro" in lido) return NextResponse.json({ error: lido.erro }, { status: 400 });
+  const { telefone, email } = lido.dados as { telefone: string | null; email: string | null };
+  if (!telefone && !email) return NextResponse.json({ error: "Informe o telefone ou o e-mail do lead." }, { status: 400 });
+  const supa = db();
+
+  // mesmo telefone (com ou sem o 55) ou mesmo e-mail: o lead já existe, não cria outro
+  type Repetido = { nome: string; vendedores: { nome: string } | null };
+  const jaExiste = async (coluna: "telefone" | "email", valores: string[]) => {
+    const { data } = await supa.from("leads").select("nome, vendedores!vendedor_id(nome)").in(coluna, valores).limit(1);
+    return ((data ?? [])[0] as unknown as Repetido | undefined) ?? null;
+  };
+  const repetido = (telefone && await jaExiste("telefone", variacoesTelefone(telefone))) || (email && await jaExiste("email", [email])) || null;
+  if (repetido)
+    return NextResponse.json({
+      error: `Já existe um lead com este ${telefone ? "telefone" : "e-mail"}: ${repetido.nome}${repetido.vendedores ? ` (com ${repetido.vendedores.nome})` : " (sem consultor)"}.`,
+    }, { status: 409 });
+
+  let dono: { vendedor_id: string | null; equipe_id: string | null };
+  if (p.papel === "vendedor") dono = { vendedor_id: p.id, equipe_id: p.equipe_id };
+  else if (corpo?.vendedor_id) {
+    const { data: alvo } = await supa.from("vendedores").select("id, equipe_id").eq("id", String(corpo.vendedor_id)).eq("ativo", true).maybeSingle();
+    if (!alvo || (p.papel === "coordenador" && alvo.equipe_id !== p.equipe_id))
+      return NextResponse.json({ error: "esse consultor não está na sua equipe" }, { status: 403 });
+    dono = { vendedor_id: alvo.id, equipe_id: alvo.equipe_id };
+  } else dono = { vendedor_id: null, equipe_id: p.papel === "coordenador" ? p.equipe_id : null };
+
+  const plataforma = PLATAFORMAS_MANUAIS.includes(String(corpo?.plataforma)) ? String(corpo!.plataforma) : null;
+  const { data, error } = await supa.from("leads")
+    .insert({ external_key: `manual:${crypto.randomUUID()}`, ...lido.dados, status: "lead", origem: "manual", plataforma, ...dono })
+    .select("id").single();
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, id: data.id });
 }
 
 // campo que ainda não existe no banco (SQL 019 não rodou): o resto da alteração continua valendo

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { brl } from "@/lib/supabase";
 import {
   nomeMes, brlCompacto, TZ, type LinhaRanking, type LinhaEquipe, type Equipe, type VendaPainel, type TemposAtendimento,
-  type LinhaDescarte, type TempoFechamento, type ResumoAvapro,
+  type LinhaDescarte, type TempoFechamento, type ResumoAvapro, type LinhaOrigem,
 } from "@/lib/painel";
 import { nomeDoMotivo } from "@/lib/descarte";
 import { textoDias } from "@/lib/cotas";
@@ -10,6 +10,7 @@ import PagamentoTag from "./PagamentoTag";
 import Avatar from "./Avatar";
 import VendasPorDia, { type Dia } from "./VendasPorDia";
 import { siglaEquipe } from "@/lib/sigla";
+import OrigemLeads from "./OrigemLeads";
 
 export type DashProps = {
   mes: string; mesAnt: string; ehMesAtual: boolean;
@@ -24,6 +25,7 @@ export type DashProps = {
   descartes: LinhaDescarte[] | null;                           // null = SQL 019 ainda não rodou
   fechamento: TempoFechamento | null; fechamentoAnt: TempoFechamento | null; // null = SQL 021 ainda não rodou
   avapro: ResumoAvapro | null;                                 // null = SQL 020 ou 025 ainda não rodou
+  origens: LinhaOrigem[];                                      // leads criados no mês, por origem
   vendas: VendaPainel[];
   tempos: TemposAtendimento | null; // null = SQL 008 ainda não rodou
   // escopo: equipe filtrada (admin) ou a equipe do coordenador; listaEquipes só vem para quem pode filtrar
@@ -277,6 +279,14 @@ export default function DashboardView(d: DashProps) {
         </div>
       </div>
 
+      <div className="dash-grid dois">
+        <div className={`card ${d.avapro ? "" : "span3"}`}>
+          <div className="card-tit">
+            <h3>De onde vêm os leads</h3>
+            <span>{d.leadsMes} {d.leadsMes === 1 ? "recebido" : "recebidos"} em {mesNome}</span>
+          </div>
+          <OrigemLeads linhas={d.origens} />
+        </div>
       {d.avapro && (
         <div className="card avapro-dash">
           <div className="card-tit">
@@ -302,6 +312,7 @@ export default function DashboardView(d: DashProps) {
           </div>
         </div>
       )}
+      </div>
 
       <div className="dash-grid">
         {comEquipes && (

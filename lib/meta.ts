@@ -98,7 +98,8 @@ async function postar(dataset: string, eventos: object[]) {
 type Fila = { id: number; evento: string; ocorrido_em: string; tentativas: number; leads: LeadMeta | null };
 
 // Envia a fila (chamado a cada minuto pela sincronização). Só vão leads que vieram da Meta:
-// com identificação do lead "l:..." ou plataforma Facebook/Instagram.
+// com identificação do lead "l:..." ou plataforma Facebook/Instagram (o lead cadastrado à mão não vai,
+// mesmo quando o consultor marca que veio do Instagram ou do Facebook).
 export async function enviarEventosMeta() {
   if (!process.env.META_CAPI_TOKEN) return { ativo: false as const };
   const supa = db();
@@ -122,7 +123,7 @@ export async function enviarEventosMeta() {
   const prontos: { id: number; tentativas: number; dataset: string; evento: object }[] = [];
   for (const f of fila) {
     const l = f.leads;
-    const daMeta = !!l && (!!leadIdMeta(l.external_key) || ["fb", "ig"].includes(l.plataforma ?? ""));
+    const daMeta = !!l && (!!leadIdMeta(l.external_key) || (l.origem !== "manual" && ["fb", "ig"].includes(l.plataforma ?? "")));
     if (!l || !daMeta) ignorar.push(f.id);
     else if (agora - new Date(f.ocorrido_em).getTime() > SETE_DIAS_MS) antigos.push(f.id);
     else prontos.push({ id: f.id, tentativas: f.tentativas, dataset: conjuntoDo(l), evento: montarEvento(l, f.evento, new Date(f.ocorrido_em)) });

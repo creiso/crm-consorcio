@@ -156,6 +156,7 @@ export default function Kanban() {
   const [aviso, setAviso] = useState("");
   const [colunasComErro, setColunasComErro] = useState<string[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [novoLead, setNovoLead] = useState(false);
   const [etapa, setEtapa] = useState<LeadStatus>("lead"); // celular: uma etapa por vez, escolhida nas abas
   const [busca, setBusca] = useState("");
   const [papel, setPapel] = useState<string>("vendedor");
@@ -289,6 +290,7 @@ export default function Kanban() {
               <option value="sem">Sem equipe</option>
             </select>
           )}
+          <button type="button" className="btn so-desk" onClick={() => setNovoLead(true)}>+ Novo lead</button>
           <span className="ao-vivo"><i /> ao vivo</span>
           {papel === "admin" && ["proposta", "fechamento", "pago"].some((s) => colunasComErro.includes(s)) && (
             <span className="pill-aviso">⚠ Rode o SQL 021_etapas_e_cotas.sql no Supabase para ativar as etapas novas</span>
@@ -392,6 +394,15 @@ export default function Kanban() {
         </div>
       </div>
 
+      {/* celular: botão fixo para cadastrar um lead */}
+      <button type="button" className="fab-novo so-cel" onClick={() => setNovoLead(true)} aria-label="Novo lead" title="Novo lead">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+      {novoLead && (
+        <NovoLeadModal lider={lider} mostrarEquipe={papel === "admin"} vendedores={vendedores} nomeEquipe={nomeEquipe}
+          onClose={() => setNovoLead(false)}
+          onSaved={async (id) => { setNovoLead(false); setEtapa("lead"); await load(); setAberto(id); }} />
+      )}
       {leadAberto && (
         <Detalhe
           lead={leadAberto} lider={lider} mostrarEquipe={papel === "admin"} vendedores={vendedores} nomeEquipe={nomeEquipe}
@@ -600,6 +611,83 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Cadastrar um lead à mão (indicação, cliente que ligou, contato de rua). Entra na etapa Novo.
+// O consultor fica dono do lead que cadastra; admin e coordenador escolhem para quem vai.
+function NovoLeadModal({ lider, mostrarEquipe, vendedores, nomeEquipe, onClose, onSaved }: {
+  lider: boolean; mostrarEquipe: boolean; vendedores: Vendedor[]; nomeEquipe: (id?: string | null) => string | undefined;
+  onClose: () => void; onSaved: (id: string) => void;
+}) {
+  const [d, setD] = useState({ nome: "", telefone: "", email: "", cidade: "", valor: "", interesse: "", observacoes: "" });
+  const [plataforma, setPlataforma] = useState("");
+  const [vendedorId, setVendedorId] = useState("");
+  const [erro, setErro] = useState("");
+  const [busy, setBusy] = useState(false);
+  const campo = (nome: keyof typeof d, rotulo: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <label>{rotulo}<input value={d[nome]} onChange={(e) => setD({ ...d, [nome]: e.target.value })} {...extra} /></label>
+  );
+
+  async function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    if (!d.telefone.trim() && !d.email.trim()) return setErro("Informe o telefone ou o e-mail do lead.");
+    setBusy(true);
+    setErro("");
+    try {
+      const r = await fetch("/api/leads", { method: "POST", body: JSON.stringify({ dados: d, plataforma, vendedor_id: vendedorId || null }) });
+      const j = await r.json().catch(() => ({})) as { id?: string; error?: string };
+      if (!r.ok || !j.id) return setErro(j.error ?? "Não foi possível cadastrar o lead.");
+      onSaved(j.id);
+    } catch {
+      setErro("Sem conexão: tente de novo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="modal-bg" onClick={onClose}>
+      <form className="modal largo editar-lead" onClick={(e) => e.stopPropagation()} onSubmit={enviar}>
+        <h3 style={{ margin: 0 }}>Novo lead</h3>
+        {campo("nome", "Nome", { required: true, minLength: 2, maxLength: 120, autoFocus: true, autoComplete: "off" })}
+        {campo("telefone", "Telefone (com DDD)", { type: "tel", inputMode: "tel", maxLength: 20, autoComplete: "off" })}
+        {campo("email", "E-mail", { type: "email", maxLength: 120, autoComplete: "off" })}
+        {campo("cidade", "Cidade", { maxLength: 120 })}
+        {campo("valor", "Valor do consórcio", { maxLength: 60, placeholder: "Ex.: R$ 150.000" })}
+        {campo("interesse", "Interesse", { maxLength: 120, placeholder: "Imóvel, carro, moto…" })}
+        <label>De onde veio
+          <select value={plataforma} onChange={(e) => setPlataforma(e.target.value)}>
+            <option value="">Indicação ou outro</option>
+            <option value="ig">Instagram</option>
+            <option value="fb">Facebook</option>
+            <option value="wa">WhatsApp</option>
+          </select>
+        </label>
+        {lider && (
+          <label>Consultor
+            <select value={vendedorId} onChange={(e) => setVendedorId(e.target.value)}>
+              <option value="">Sem consultor (fica na fila)</option>
+              {vendedores.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.nome}{v.papel === "coordenador" ? " (coord.)" : ""}{mostrarEquipe && nomeEquipe(v.equipe_id) ? ` — ${nomeEquipe(v.equipe_id)}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>Observações<textarea rows={2} maxLength={2000} value={d.observacoes} onChange={(e) => setD({ ...d, observacoes: e.target.value })} /></label>
+        <small style={{ color: "var(--muted)" }}>
+          {lider ? "O lead entra na etapa Novo." : "O lead entra na etapa Novo, já no seu nome."} Precisa de telefone ou e-mail.
+        </small>
+        {erro && <small style={{ color: "#b4232c" }} role="alert">{erro}</small>}
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+          <button type="button" className="btn secondary" onClick={onClose}>Cancelar</button>
+          <button className="btn" disabled={busy}>{busy ? "Salvando…" : "Cadastrar lead"}</button>
+        </div>
+      </form>
     </div>
   );
 }

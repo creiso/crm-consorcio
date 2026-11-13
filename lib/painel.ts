@@ -160,6 +160,34 @@ export async function leadsPorEtapaAgora(equipeId: string | null) {
 }
 
 // Valores compactos para eixos e telas grandes: R$ 250 mil, R$ 1,2 mi.
+// De onde vieram os leads criados no período (pizza do Dash). Conta no banco, origem por origem, para não
+// esbarrar no limite de linhas por consulta. Messenger, Audience Network e planilha sem plataforma vão em "Outros".
+export type LinhaOrigem = { id: string; label: string; qtd: number };
+export async function origemDosLeads(inicio: Date, fim: Date, equipeId: string | null): Promise<LinhaOrigem[]> {
+  const base = () => {
+    const q = db().from("leads").select("id", { count: "exact", head: true })
+      .gte("criado_em", inicio.toISOString()).lt("criado_em", fim.toISOString());
+    return equipeId ? q.eq("equipe_id", equipeId) : q;
+  };
+  const n = (q: PromiseLike<{ count: number | null }>) => q.then((r) => r.count ?? 0);
+  const [total, ig, fb, wa, avapro, manual] = await Promise.all([
+    n(base()),
+    n(base().eq("plataforma", "ig")),
+    n(base().eq("plataforma", "fb")),
+    n(base().eq("plataforma", "wa")),
+    n(base().is("plataforma", null).eq("origem", "avapro")),
+    n(base().is("plataforma", null).eq("origem", "manual")),
+  ]);
+  const linhas = [
+    { id: "ig", label: "Instagram", qtd: ig },
+    { id: "fb", label: "Facebook", qtd: fb },
+    { id: "wa", label: "WhatsApp", qtd: wa },
+    { id: "avapro", label: "AvaPro", qtd: avapro },
+    { id: "manual", label: "Cadastro manual", qtd: manual },
+  ].sort((a, b) => b.qtd - a.qtd);
+  return [...linhas, { id: "outros", label: "Outros", qtd: Math.max(0, total - ig - fb - wa - avapro - manual) }];
+}
+
 export const brlCompacto = (v: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 }).format(v);
 

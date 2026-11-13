@@ -488,6 +488,22 @@ span.tag { cursor: default; }
 /* ---------- App no celular ---------- */
 /* .so-cel: só aparece no celular (o contrário de .so-desk) */
 .so-cel, .menu-cel, .menu-mais-bg, .etapas-abas, .col-vazia { display: none; }
+
+/* Dash: pizza "De onde vêm os leads" com a lista ao lado (embaixo, quando o card é estreito) */
+.pizza { margin: 0; display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; justify-content: center; }
+.pizza svg { width: 180px; height: 180px; flex-shrink: 0; touch-action: manipulation; }
+.pizza path { transition: opacity .15s; cursor: default; }
+.pizza-num { font-size: 26px; font-weight: 700; fill: var(--text); letter-spacing: -0.02em; }
+.pizza-rot { font-size: 11px; fill: var(--muted); }
+.pizza-lista { list-style: none; margin: 0; padding: 0; flex: 1 1 220px; min-width: 0; display: grid; }
+.pizza-lista li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0;
+  border-bottom: 1px solid var(--line); font-size: 13px; transition: opacity .15s; }
+.pizza-lista li:last-child { border-bottom: 0; }
+.pizza-lista li.apagado { opacity: .45; }
+.pizza-lista i { width: 12px; height: 12px; border-radius: 3px; }
+.pizza-lista b { font-variant-numeric: tabular-nums; font-weight: 650; }
+.pizza-lista b small { color: var(--muted); font-weight: 400; margin-left: 6px; display: inline-block; min-width: 44px; text-align: right; }
+.dash-grid .avapro-dash { margin-bottom: 0; }
 .busca-leads { max-width: 320px; }
 .btn-ligar { background: var(--teal); text-decoration: none; box-shadow: none; }
 .instalar-app { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
@@ -495,6 +511,13 @@ span.tag { cursor: default; }
 @media (max-width: 640px) {
   .so-cel { display: inline; }
   .btn.so-cel { display: inline-flex; }
+  /* botão fixo "Novo lead", acima do menu inferior */
+  .fab-novo { display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 12;
+    width: 58px; height: 58px; border-radius: 50%; border: 0; background: var(--brand); color: #fff; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(143,47,194,.4); -webkit-tap-highlight-color: transparent; }
+  .fab-novo:active { transform: scale(.96); }
+  .kanban-tela { padding-bottom: 64px; }
+  .modal.largo { padding: 16px; }
   /* campo com letra menor que 16px faz o iPhone dar zoom na tela ao tocar */
   input, select, textarea { font-size: 16px; }
   body.logado main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }

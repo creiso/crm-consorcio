@@ -187,7 +187,7 @@ export async function rodarRoleta(leadIds: string[], equipes: string[]) {
 }
 
 // Variações do mesmo celular: com e sem o 55 do Brasil
-function variacoesTelefone(tel: string) {
+export function variacoesTelefone(tel: string) {
   const v = new Set([tel]);
   if (tel.startsWith("55") && tel.length >= 12) v.add(tel.slice(2));
   if (tel.length === 10 || tel.length === 11) v.add("55" + tel);
