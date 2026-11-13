@@ -7,6 +7,7 @@ import Avatar from "./Avatar";
 import MenuCelular, { type ItemMenu } from "./MenuCelular";
 import { RegistrarApp } from "./Pwa";
 
+
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata = {
@@ -50,6 +51,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   ];
   return (
     <html lang="pt-BR" className={inter.variable}>
+      <head>
+  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PLLT8CV5" />
+  <script
+    dangerouslySetInnerHTML={{
+      __html: `window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());`,
+    }}
+  />
+</head>
       <body className={perfil ? "logado" : undefined}>
         {perfil && (
           <nav className="nav">
