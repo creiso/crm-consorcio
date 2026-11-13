@@ -34,6 +34,9 @@ type Vendedor = { id: string; nome: string; papel?: string; equipe_id?: string |
 type Equipe = { id: string; nome: string };
 
 const ATUALIZA_MS = 10000;
+// no celular a lista se atualiza menos vezes (bateria e dados); ao voltar para o app atualiza na hora
+const ATUALIZA_CELULAR_MS = 30000;
+const CELULAR = "(max-width: 640px)";
 const POR_PAGINA = 50;
 const PLATAFORMA: Record<string, string> = { ig: "Instagram", fb: "Facebook", msg: "Messenger", an: "Audience Network", wa: "WhatsApp" };
 
@@ -136,7 +139,12 @@ function whatsapp(tel: string | null) {
   if (d.length < 10) return null;
   return `https://wa.me/${d.length <= 11 ? "55" + d : d}`;
 }
-
+// "tel:" para o botão Ligar do celular (número brasileiro sem DDI ganha o +55)
+function ligar(tel: string | null) {
+  const d = (tel ?? "").replace(/\D/g, "");
+  if (d.length < 10) return null;
+  return `tel:+${d.length <= 11 ? "55" + d : d}`;
+}
 
 export default function Kanban() {
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -148,6 +156,7 @@ export default function Kanban() {
   const [aviso, setAviso] = useState("");
   const [colunasComErro, setColunasComErro] = useState<string[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [etapa, setEtapa] = useState<LeadStatus>("lead"); // celular: uma etapa por vez, escolhida nas abas
   const [busca, setBusca] = useState("");
   const [papel, setPapel] = useState<string>("vendedor");
   const [equipes, setEquipes] = useState<Equipe[]>([]);
@@ -191,10 +200,11 @@ export default function Kanban() {
     setMinhaEquipe(r.perfil?.equipe_id ?? null);
   }, []);
 
-  // Atualiza sozinho a cada 10s enquanto a aba está visível, e na hora ao voltar para a aba.
+  // Atualiza sozinho a cada 10s (30s no celular) enquanto a aba está visível, e na hora ao voltar para a aba.
   useEffect(() => {
     load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, ATUALIZA_MS);
+    const ms = window.matchMedia(CELULAR).matches ? ATUALIZA_CELULAR_MS : ATUALIZA_MS;
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, ms);
     const voltar = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", voltar);
     window.addEventListener("focus", voltar);
@@ -266,9 +276,12 @@ export default function Kanban() {
     <>
       <div className="kanban-tela">
         <div className="kanban-topo">
-          <h1 style={{ margin: 0 }}>Kanban de leads</h1>
+          <h1 style={{ margin: 0 }}>
+            <span className="so-desk">Kanban de leads</span>
+            <span className="so-cel">{lider ? "Leads" : "Meus leads"}</span>
+          </h1>
           {papel === "coordenador" && <span className="pill-equipe">{nomeEquipe(minhaEquipe) ?? "sem equipe"}</span>}
-          <input placeholder="Buscar nome, telefone, cidade" value={busca} onChange={(e) => setBusca(e.target.value)} style={{ maxWidth: 320 }} />
+          <input placeholder="Buscar nome, telefone, cidade" value={busca} onChange={(e) => setBusca(e.target.value)} className="busca-leads" type="search" enterKeyHint="search" />
           {papel === "admin" && equipes.length > 0 && (
             <select value={filtroEquipe} onChange={(e) => filtrarEquipe(e.target.value)} style={{ maxWidth: 220 }} aria-label="Filtrar por equipe">
               <option value="">Todas as equipes</option>
@@ -285,6 +298,14 @@ export default function Kanban() {
           )}
         </div>
         <AlertasAvapro />
+        {/* celular: em vez do quadro, uma lista por etapa */}
+        <div className="etapas-abas" role="tablist" aria-label="Etapas">
+          {STATUSES.map((s) => (
+            <button key={s.id} type="button" role="tab" aria-selected={etapa === s.id} className={etapa === s.id ? "on" : ""} onClick={() => setEtapa(s.id)}>
+              {s.label} <span>{Math.max(totais[s.id] ?? 0, leads.filter((l) => l.status === s.id).length)}</span>
+            </button>
+          ))}
+        </div>
         <div className="board">
           {STATUSES.map((s) => {
             const items = leads.filter((l) => l.status === s.id);
@@ -292,18 +313,20 @@ export default function Kanban() {
             return (
               <div
                 key={s.id}
-                className={`col ${over === s.id ? "over" : ""}`}
+                className={`col ${over === s.id ? "over" : ""} ${etapa === s.id ? "ativa" : ""}`}
                 onDragOver={(e) => { e.preventDefault(); setOver(s.id); }}
                 onDragLeave={() => setOver(null)}
                 onDrop={(e) => { setOver(null); arrastando.current = false; mover(e.dataTransfer.getData("id"), s.id); }}
               >
                 <h3>{s.label} <span>{total}</span></h3>
+                {items.length === 0 && <div className="col-vazia">{busca.trim() ? "Nenhum lead encontrado nesta etapa." : "Nenhum lead nesta etapa."}</div>}
                 {items.map((l) => {
                   const chips = etiquetas(l);
                   // com proposta, o valor dela já está na etiqueta; sem, mostra o que o cliente pediu
                   const valor = l.valor_proposta ? null : valorConsorcio(l);
                   const rendaLead = valor || l.valor_proposta ? null : renda(l);
                   const wa = whatsapp(l.telefone);
+                  const tel = ligar(l.telefone);
                   return (
                     <div
                       key={l.id}
@@ -347,7 +370,8 @@ export default function Kanban() {
                       <div className="lead-rodape">
                         <small title="Quando o lead chegou">{fmtData(criadoEm(l))}</small>
                         <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          {wa && <a href={wa} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="WhatsApp" className="ico-wa">💬</a>}
+                          {tel && <a href={tel} onClick={(e) => e.stopPropagation()} title="Ligar" aria-label={`Ligar para ${l.nome}`} className="ico-wa so-cel">📞</a>}
+                          {wa && <a href={wa} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="WhatsApp" aria-label={`WhatsApp de ${l.nome}`} className="ico-wa">💬</a>}
                           {lider && l.vendedores && <span className="lead-dono">{l.vendedores.nome.split(" ")[0]}</span>}
                           {l.vendedores
                             ? <Avatar nome={l.vendedores.nome} foto={l.vendedores.foto_url} />
@@ -418,6 +442,7 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
 }) {
   const [editando, setEditando] = useState(false);
   const wa = whatsapp(lead.telefone);
+  const tel = ligar(lead.telefone);
   // o que já aparece nas seções acima não se repete em "outros dados"
   const usados = ["renda", "salario", "conhece", "sabe como funciona", "created time", "valor do consorcio",
     "platform", "campaign name", "adset name", "ad name", "form name", "is organic"];
@@ -450,8 +475,16 @@ function Detalhe({ lead, lider, mostrarEquipe, vendedores, nomeEquipe, onClose, 
             <small>Chegou em {fmtData(criadoEm(lead), true)} · {lead.vendedores?.nome ?? "sem consultor"}</small>
           </div>
           <div className="lead-modal-acoes">
+            {tel && <a className="btn btn-ligar so-cel" href={tel}>📞 Ligar</a>}
             {wa && <a className="btn btn-wa" href={wa} target="_blank" rel="noreferrer">💬 WhatsApp</a>}
             {!editando && <button className="btn secondary" onClick={() => setEditando(true)}>✏️ Editar</button>}
+            {/* celular: mudar a etapa sem rolar até o fim da ficha */}
+            <label className="mover-cel so-cel">
+              <span>Mover para</span>
+              <select value={lead.status} onChange={(e) => onStatus(e.target.value as LeadStatus)} aria-label="Mover o lead para a etapa">
+                {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </label>
           </div>
           <button className="btn secondary lead-modal-fechar" onClick={onClose} aria-label="Fechar">✕</button>
         </header>

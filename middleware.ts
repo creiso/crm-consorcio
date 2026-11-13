@@ -35,4 +35,5 @@ export async function middleware(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|onioncrm.png|onioncrm-marca.png).*)"] };
+// o manifesto, o service worker e os ícones do app de celular são pedidos sem login
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|onioncrm.png|onioncrm-marca.png|manifest.webmanifest|sw.js|offline.html|icones/).*)"] };

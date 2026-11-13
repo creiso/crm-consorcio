@@ -2,6 +2,7 @@ import { exigirPerfil } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import FotoUpload from "../FotoUpload";
 import MeuWhatsapp from "./MeuWhatsapp";
+import { InstalarApp } from "../Pwa";
 
 // na tela o papel "vendedor" do banco aparece como Consultor
 const NIVEL = { admin: "Administrador", coordenador: "Coordenador", vendedor: "Consultor" } as const;
@@ -21,6 +22,7 @@ export default async function Perfil() {
         <div className="det-linha"><span>Nível</span><b>{NIVEL[p.papel]}</b></div>
         {p.papel !== "admin" && <div className="det-linha"><span>Equipe</span><b>{equipe?.nome ?? "sem equipe"}</b></div>}
       </div>
+      <InstalarApp />
       <MeuWhatsapp />
     </div>
   );

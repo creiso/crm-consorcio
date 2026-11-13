@@ -4,10 +4,18 @@ import { Inter } from "next/font/google";
 import { getPerfil } from "@/lib/auth";
 import { db } from "@/lib/supabase";
 import Avatar from "./Avatar";
+import MenuCelular, { type ItemMenu } from "./MenuCelular";
+import { RegistrarApp } from "./Pwa";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
-export const metadata = { title: "OnionCRM" };
+export const metadata = {
+  title: "OnionCRM",
+  applicationName: "OnionCRM",
+  appleWebApp: { capable: true, title: "OnionCRM", statusBarStyle: "default" as const },
+};
+// viewportFit "cover": o menu inferior do celular respeita a barra de gestos do aparelho
+export const viewport = { themeColor: "#ffffff", viewportFit: "cover" as const };
 
 // na tela o papel "vendedor" do banco aparece como Consultor
 const NIVEL = { admin: "Administrador", coordenador: "Coordenador", vendedor: "Consultor" } as const;
@@ -20,9 +28,29 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const pedidosSenha = admin
     ? await db().from("pedidos_senha").select("id", { count: "exact", head: true }).is("resolvido_em", null).then((r) => r.count ?? 0)
     : 0;
+  // Celular: menu inferior montado pelo perfil. O que é de computador (planilhas, usuários, IA, AvaPro) vai em "Mais".
+  const menu: ItemMenu[] = [
+    ...(lider ? [{ href: "/", rotulo: "Painel", icone: "painel" as const }] : []),
+    { href: "/kanban", rotulo: "Leads", icone: "leads" },
+    ...(admin
+      ? [{ href: "/equipes", rotulo: "Equipes", icone: "equipes" as const, aviso: pedidosSenha }]
+      : [{ href: "/meu-whatsapp", rotulo: "WhatsApp", icone: "whatsapp" as const }]),
+    { href: "/perfil", rotulo: "Perfil", icone: "perfil" },
+  ];
+  const mais: ItemMenu[] = [
+    ...(lider ? [{ href: "/placar", rotulo: "Placar", icone: "mais" as const }] : []),
+    ...(admin
+      ? [
+          { href: "/whatsapp", rotulo: "WhatsApp e IA", icone: "mais" as const },
+          { href: "/avapro", rotulo: "AvaPro", icone: "mais" as const },
+          { href: "/usuarios", rotulo: "Usuários", icone: "mais" as const },
+          { href: "/importar", rotulo: "Planilhas", icone: "mais" as const },
+        ]
+      : []),
+  ];
   return (
     <html lang="pt-BR" className={inter.variable}>
-      <body>
+      <body className={perfil ? "logado" : undefined}>
         {perfil && (
           <nav className="nav">
             <span className="marca"><img src="/onioncrm.png" alt="OnionCRM" /></span>
@@ -55,6 +83,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </nav>
         )}
         <main>{children}</main>
+        {perfil && <MenuCelular itens={menu} mais={mais} />}
+        <RegistrarApp />
       </body>
     </html>
   );

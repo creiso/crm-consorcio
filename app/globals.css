@@ -207,7 +207,7 @@ span.tag { cursor: default; }
   padding: 10px 16px; border-radius: 10px; z-index: 30; font-size: 13px; box-shadow: 0 6px 20px rgba(15, 23, 42, .25); }
 
 /* computador: as 7 etapas lado a lado na largura toda da tela, sem rolagem lateral.
-   (tablet continua rolando para o lado; celular, uma coluna por vez) */
+   (tablet continua rolando para o lado; celular vira lista por etapa, no fim deste arquivo) */
 @media (min-width: 1200px) {
   main:has(.kanban-tela) { max-width: none; }
   .board { grid-auto-columns: minmax(0, 1fr); gap: 8px; overflow-x: hidden; }
@@ -293,19 +293,13 @@ span.tag { cursor: default; }
 /* ---------- Dashboard no celular ---------- */
 .v-curto, .tag .curto { display: none; }
 @media (max-width: 640px) {
-  /* kanban no celular: uma coluna por vez, deslizando para o lado */
-  .kanban-tela { height: calc(100vh - 130px); height: calc(100dvh - 130px); }
-  .board { grid-auto-columns: 86vw; scroll-snap-type: x mandatory; }
-  .col { scroll-snap-align: start; }
-  /* menu em duas linhas: marca + foto + Sair em cima, links com rolagem lateral embaixo */
-  .nav { position: static; flex-wrap: wrap; padding: 8px 12px 0; row-gap: 4px; }
+  /* topo só com marca, foto e Sair: os links ficam no menu inferior (.menu-cel) */
+  .nav { flex-wrap: wrap; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); row-gap: 4px; }
   .nav .marca { margin-right: 0; }
   .nav .eu { padding: 2px 4px; }
   .nav .eu-nome { display: none; }
   .nav .btn { padding: 7px 12px; }
-  .nav-links { order: 3; width: calc(100% + 24px); margin: 0 -12px; padding: 0 8px 6px; overflow-x: auto; scrollbar-width: none; }
-  .nav-links::-webkit-scrollbar { display: none; }
-  .nav-links a { flex-shrink: 0; }
+  .nav-links { display: none; }
   main { padding: 16px 12px; }
   .dash-topo { margin-bottom: 14px; }
   .dash-topo h1 { font-size: 22px; }
@@ -490,3 +484,72 @@ span.tag { cursor: default; }
 .avapro-tiles .valor.bom { color: #006300; }
 .avapro-tiles .valor.ruim { color: #b4232c; }
 @media (max-width: 640px) { .avapro-dash { margin-bottom: 12px; } .avapro-tiles .tile + .tile { padding-left: 10px; } }
+
+/* ---------- App no celular ---------- */
+/* .so-cel: só aparece no celular (o contrário de .so-desk) */
+.so-cel, .menu-cel, .menu-mais-bg, .etapas-abas, .col-vazia { display: none; }
+.busca-leads { max-width: 320px; }
+.btn-ligar { background: var(--teal); text-decoration: none; box-shadow: none; }
+.instalar-app { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
+.instalar-app p { margin: 0; font-size: 14px; line-height: 1.45; }
+@media (max-width: 640px) {
+  .so-cel { display: inline; }
+  .btn.so-cel { display: inline-flex; }
+  /* campo com letra menor que 16px faz o iPhone dar zoom na tela ao tocar */
+  input, select, textarea { font-size: 16px; }
+  body.logado main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .aviso-flutuante { bottom: calc(84px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 24px); }
+
+  /* menu inferior, montado pelo perfil (MenuCelular.tsx) */
+  .menu-cel { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: rgba(255,255,255,.97);
+    border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); }
+  .menu-cel a, .menu-cel button { flex: 1; min-width: 0; min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 2px;
+    font: inherit; font-size: 11px; font-weight: 600; color: var(--muted); text-decoration: none; background: none; border: 0; padding: 4px 0;
+    border-radius: 10px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .menu-cel .on { color: var(--brand); }
+  .menu-cel-ico { position: relative; display: grid; }
+  .menu-cel-ico b { position: absolute; top: -5px; left: 14px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+    background: #d5252f; color: #fff; font-size: 10px; line-height: 17px; text-align: center; }
+  .menu-mais-bg { display: block; position: fixed; inset: 0; z-index: 14; background: rgba(15,23,42,.35); }
+  .menu-mais { position: absolute; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); background: var(--surface);
+    border-radius: 14px; padding: 6px; display: grid; box-shadow: 0 12px 40px rgba(15,23,42,.25); animation: surge .18s ease-out; }
+  .menu-mais a { padding: 14px 12px; border-radius: 10px; color: var(--text); text-decoration: none; font-size: 15px; font-weight: 500; }
+  .menu-mais a.on { background: var(--brand-soft); color: var(--brand-hover); }
+  .menu-mais small { padding: 8px 12px 10px; color: var(--muted); font-size: 12px; }
+
+  /* leads: lista de uma etapa por vez, escolhida nas abas (no lugar do quadro de 7 colunas) */
+  .kanban-tela { height: auto; min-height: 0; }
+  .kanban-topo { gap: 10px; }
+  .kanban-topo h1 { font-size: 22px; }
+  .kanban-topo .busca-leads, .kanban-topo select { max-width: none !important; flex-basis: 100%; }
+  .kanban-topo .ao-vivo { display: none; }
+  .etapas-abas { display: flex; gap: 6px; overflow-x: auto; margin: 0 -12px 12px; padding: 2px 12px; scrollbar-width: none; }
+  .etapas-abas::-webkit-scrollbar { display: none; }
+  .etapas-abas button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .etapas-abas button span { background: #eef0f3; color: var(--muted); font-size: 11px; padding: 1px 7px; border-radius: 20px; font-variant-numeric: tabular-nums; }
+  .etapas-abas button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .etapas-abas button.on span { background: rgba(255,255,255,.22); color: #fff; }
+  .board { display: block; overflow: visible; padding-bottom: 0; }
+  .col { display: none; background: transparent; padding: 0; overflow: visible; }
+  .col.ativa { display: block; }
+  .col h3 { display: none; }
+  .col-vazia { display: block; padding: 40px 0; text-align: center; color: var(--muted); }
+  .lead { padding: 12px 14px; margin-bottom: 10px; font-size: 14px; border-radius: 12px; }
+  .lead strong { font-size: 15px; }
+  .lead-rodape .ico-wa { width: 40px; height: 40px; display: grid; place-items: center; background: #f1f3f6; border-radius: 10px; font-size: 18px; }
+  .reuniao-acoes button { min-height: 40px; }
+  .btn.mais { min-height: 44px; }
+  .avapro-alerta-acoes button { min-height: 40px; }
+
+  /* ficha do lead: Ligar e WhatsApp grandes, e a etapa logo no topo */
+  .lead-modal-topo { padding-top: calc(12px + env(safe-area-inset-top)); }
+  .lead-modal-acoes .btn { flex: 1 1 0; min-height: 44px; padding: 8px 10px; white-space: nowrap; }
+  .mover-cel { flex: 1 1 100%; display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .mover-cel span { flex-shrink: 0; }
+  .mover-cel select { min-height: 44px; }
+  .lead-modal-fechar { min-width: 44px; min-height: 44px; }
+  .follow-botoes .btn { min-height: 44px; }
+  .lead-modal-col { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .modal { max-height: calc(100dvh - 32px); }
+}
