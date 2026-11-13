@@ -17,7 +17,7 @@ type StatusMeta = {
   pendentes: number | null; enviados24h: number | null; falharam: number | null; ultimoErro: string | null;
 };
 
-// Situação da API de Conversões da Meta: as mudanças de etapa dos leads vão para a Meta a cada minuto.
+// Situação da API de Conversões da Meta: as mudanças de etapa dos leads vão para a Meta a cada 15 segundos.
 function CardMeta({ s }: { s: StatusMeta | null }) {
   if (!s) return null;
   const linha = (rotulo: string, valor: React.ReactNode) => <div className="det-linha"><span>{rotulo}</span><b>{valor}</b></div>;
@@ -215,7 +215,7 @@ export default function Planilhas() {
           form_name, platform, você_sabe_como_funciona_o_consórcio?, <b>qual_sua_renda_mensal?</b> ou <b>valor_do_consorcio</b>, nome_completo, telefone e cidade.
           Também aceita email, observacoes e <b>consultor</b> (nome ou e-mail do consultor; o lead já chega com esse dono). As demais colunas ficam guardadas no lead.
           Lead que já tem dono nunca muda sozinho. Antes de cadastrar, no Google Sheets clique em <b>Compartilhar → Acesso geral → Qualquer pessoa com o link → Leitor</b>.
-          Se a planilha tiver várias abas, abra a aba certa antes de copiar o link. Todas as planilhas ativas sincronizam sozinhas a cada 1 minuto.
+          Se a planilha tiver várias abas, abra a aba certa antes de copiar o link. Todas as planilhas ativas sincronizam sozinhas a cada 15 segundos.
         </p>
       </div>
 

@@ -97,7 +97,7 @@ async function postar(dataset: string, eventos: object[]) {
 
 type Fila = { id: number; evento: string; ocorrido_em: string; tentativas: number; leads: LeadMeta | null };
 
-// Envia a fila (chamado a cada minuto pela sincronização). Só vão leads que vieram da Meta:
+// Envia a fila (chamado a cada 15 segundos pela sincronização). Só vão leads que vieram da Meta:
 // com identificação do lead "l:..." ou plataforma Facebook/Instagram (o lead cadastrado à mão não vai,
 // mesmo quando o consultor marca que veio do Instagram ou do Facebook).
 export async function enviarEventosMeta() {

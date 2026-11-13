@@ -33,9 +33,9 @@ type CorpoReuniao = { status?: "reuniao"; reuniao: { acao: "agendar" | "feita" |
 type Vendedor = { id: string; nome: string; papel?: string; equipe_id?: string | null };
 type Equipe = { id: string; nome: string };
 
-const ATUALIZA_MS = 10000;
+const ATUALIZA_MS = 15000;
 // no celular a lista se atualiza menos vezes (bateria e dados); ao voltar para o app atualiza na hora
-const ATUALIZA_CELULAR_MS = 30000;
+const ATUALIZA_CELULAR_MS = 15000;
 const CELULAR = "(max-width: 640px)";
 const POR_PAGINA = 50;
 const PLATAFORMA: Record<string, string> = { ig: "Instagram", fb: "Facebook", msg: "Messenger", an: "Audience Network", wa: "WhatsApp" };
@@ -201,7 +201,7 @@ export default function Kanban() {
     setMinhaEquipe(r.perfil?.equipe_id ?? null);
   }, []);
 
-  // Atualiza sozinho a cada 10s (30s no celular) enquanto a aba está visível, e na hora ao voltar para a aba.
+  // Atualiza sozinho a cada 15 s (junto com as planilhas a cada 15 s, o lead novo aparece em até 30 s) enquanto a aba está visível, e na hora ao voltar para a aba.
   useEffect(() => {
     load();
     const ms = window.matchMedia(CELULAR).matches ? ATUALIZA_CELULAR_MS : ATUALIZA_MS;
@@ -211,6 +211,25 @@ export default function Kanban() {
     window.addEventListener("focus", voltar);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", voltar); window.removeEventListener("focus", voltar); };
   }, [load]);
+
+  // link "Abrir no CRM" do grupo dos leads prontos (/kanban?abrir=<id>): abre a ficha quando o lead chegar no quadro.
+  // Lead que a pessoa não pode ver não vem na lista, então nada abre.
+  const abrirRef = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    abrirRef.current = params.get("abrir");
+    if (abrirRef.current) {
+      params.delete("abrir");
+      window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
+    }
+  }, []);
+  useEffect(() => {
+    const alvo = abrirRef.current && leads.find((l) => l.id === abrirRef.current);
+    if (!alvo) return;
+    abrirRef.current = null;
+    setEtapa(alvo.status);
+    setAberto(alvo.id);
+  }, [leads]);
 
   // busca no servidor, esperando a pessoa parar de digitar
   useEffect(() => {

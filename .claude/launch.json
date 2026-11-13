@@ -1,0 +1,32 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "espelho-ponto",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d C:\\Users\\w10\\Desktop\\espelho-ponto-ademicon && npm.cmd run dev -- -p 3005"
+      ],
+      "port": 3005
+    },
+    {
+      "name": "crm-consorcio",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "npm.cmd run dev -- -p 3006"
+      ],
+      "port": 3006
+    },
+    {
+      "name": "crm-consorcio-empresa",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "set NEXT_PUBLIC_EMPRESA_LOGO=/empresas/exemplo.svg&& set NEXT_PUBLIC_EMPRESA_NOME=Sua Empresa&& npm.cmd run dev -- -p 3007"
+      ],
+      "port": 3007
+    }
+  ]
+}

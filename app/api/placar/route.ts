@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/supabase";
 import { perfilApi } from "@/lib/auth";
+import { PLACAR_PAUSADO } from "@/lib/pausas";
 import {
   intervaloHoje, intervaloMes, mesAtualBR, nomeMes, hojeBR, diaBR,
   vendasEntre, validas, soma, ranking, rankingEquipes, listarEquipes,
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 // Admin vê tudo ou escolhe uma equipe (?equipe=); coordenador vê os vendedores da equipe dele.
 // O placar das equipes sempre compara todas as equipes.
 export async function GET(req: Request) {
+  // pausado: responde na hora, sem ir ao banco (uma TV que ficou aberta continua chamando a cada 15 s)
+  if (PLACAR_PAUSADO) return NextResponse.json({ error: "Placar pausado" });
   const p = await perfilApi("lider");
   if (p instanceof NextResponse) return p;
   const params = new URL(req.url).searchParams;

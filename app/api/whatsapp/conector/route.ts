@@ -12,7 +12,8 @@ export const maxDuration = 60; // a resposta da IA é gerada dentro desta chamad
 
 type Recebida = { wa_id: string; telefone: string; texto: string; em: string; de_mim?: boolean; nome?: string | null; conexao?: number };
 type Resultado = { id: string; ok: boolean; wa_id?: string; erro?: string };
-type Estado = { id: number; estado?: string; qr?: string | null; numero?: string | null; aviso?: string | null };
+type Grupo = { id: string; nome: string };
+type Estado = { id: number; estado?: string; qr?: string | null; numero?: string | null; aviso?: string | null; grupos?: Grupo[] };
 type Corpo = Omit<Estado, "id"> & { conexoes?: Estado[]; recebidas?: Recebida[]; resultados?: Resultado[] };
 
 // O conector chama a cada poucos segundos; os robôs do AvaPro só precisam ser conferidos de vez em quando.
@@ -113,6 +114,13 @@ export async function POST(req: Request) {
     const { error } = await supa.from("whatsapp_conexao").update(atualizacao).eq("id", e.id);
     if (error && e.id === CHIP) return NextResponse.json({ error: "rode o SQL 016_whatsapp.sql no Supabase" }, { status: 503 });
     if (repetido) porId.set(e.id, { ...porId.get(e.id)!, ativa: false });
+    // grupos do chip (só vêm quando mudaram): a tela da IA mostra para escolher o grupo dos leads prontos.
+    // Separado do resto: sem o SQL 027 a coluna não existe, e isso não pode atrapalhar o conector.
+    if (e.id === CHIP && Array.isArray(e.grupos)) {
+      const grupos = e.grupos.filter((g) => typeof g?.id === "string" && g.id.endsWith("@g.us"))
+        .slice(0, 500).map((g) => ({ id: g.id, nome: String(g.nome ?? "").slice(0, 100) }));
+      await supa.from("whatsapp_conexao").update({ grupos, grupos_em: agora.toISOString() }).eq("id", CHIP);
+    }
   }
 
   // o que chegou (mensagem de cliente ou digitada no celular); wa_id repetido é ignorado

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { LEADS_PELO_WHATSAPP } from "@/lib/pausas";
 import Ia from "./Ia";
 
 type Mensagem = {
@@ -114,15 +115,17 @@ export default function Whatsapp() {
                 <div style={{ minWidth: 0 }}>
                   <b>{c.nome}</b>
                   <small>{SITUACAO[c.situacao]}{c.numero ? ` · ${c.numero}` : ""}</small>
-                  <small>{c.iaPara === "todos" ? "IA para todos os contatos" : "IA só para os leads dele"}</small>
+                  <small>{LEADS_PELO_WHATSAPP && c.iaPara === "todos" ? "IA para todos os contatos" : "IA só para os leads dele"}</small>
                   {c.aviso && <small className="wa-erro">{c.aviso}</small>}
                 </div>
                 <button className="btn secondary" onClick={() => desligar(c)}>Desligar</button>
               </div>
             ))}
           <small style={{ color: "var(--muted)" }}>
-            Cada consultor escolhe na aba Meu WhatsApp com quem a IA fala no WhatsApp dele: só com os leads dele (as outras conversas do celular
-            não entram no CRM) ou com todos os contatos (quem chamar e ainda não for lead vira lead dele).
+            {LEADS_PELO_WHATSAPP
+              ? <>Cada consultor escolhe na aba Meu WhatsApp com quem a IA fala no WhatsApp dele: só com os leads dele (as outras conversas do celular
+                não entram no CRM) ou com todos os contatos (quem chamar e ainda não for lead vira lead dele).</>
+              : <>No WhatsApp de cada consultor, a IA fala só com os leads dele. As outras conversas do celular não entram no CRM.</>}
           </small>
         </div>
 

@@ -1,4 +1,4 @@
--- Sincroniza todas as planilhas ativas a cada 1 minuto, chamando o app pela internet.
+-- Sincroniza todas as planilhas ativas a cada 15 segundos, chamando o app pela internet.
 -- Use o arquivo 004_agendador.local.sql (gerado com o seu CRON_SECRET, fora do git), ou troque os dois valores abaixo.
 
 create extension if not exists pg_cron;
@@ -9,7 +9,7 @@ select cron.unschedule('sync-planilhas') where exists (select 1 from cron.job wh
 
 select cron.schedule(
   'sync-planilhas',
-  '* * * * *',
+  '15 seconds',
   $$
   select net.http_get(
     url := 'https://SEU-APP.vercel.app/api/sheets-sync',

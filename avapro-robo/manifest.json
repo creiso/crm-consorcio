@@ -5,7 +5,7 @@
   "description": "Vigia as notificações de lead do AvaPro, clica em Qualificar dentro do prazo e avisa o OnionCRM.",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms", "notifications"],
-  "host_permissions": ["https://avapro.ademicon.com.br/*", "https://crm-consorcio-seven.vercel.app/*", "https://*.onioncrm.com.br/*"],
+  "host_permissions": ["https://avapro.ademicon.com.br/*", "https://crm-consorcio-seven.vercel.app/*", "https://crm-consorcio-lake.vercel.app/*", "https://*.onioncrm.com.br/*"],
   "background": { "service_worker": "fundo.js" },
   "content_scripts": [
     {
