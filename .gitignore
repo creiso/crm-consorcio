@@ -18,3 +18,5 @@ whatsapp-conector/teste-multi/
 whatsapp-conector/fila.json*
 whatsapp-conector/*.log
 app-desktop/dist/
+# empresas criadas pelo scripts/nova-empresa.js (projeto de cada uma na Vercel)
+empresas.local.json

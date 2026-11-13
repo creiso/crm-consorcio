@@ -384,6 +384,22 @@ span.tag { cursor: default; }
 
 /* logo nas telas de entrada */
 .logo-entrada { height: 54px; width: auto; display: block; margin: 0 auto 6px; }
+/* entrada com a logo da empresa (app/Entrada.tsx): formulário de um lado, OnionCRM do outro */
+.entrada { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-columns: minmax(380px, 460px) 1fr; background: var(--surface); }
+.entrada-form { display: flex; flex-direction: column; justify-content: center; padding: 32px 44px; overflow-y: auto;
+  box-shadow: 4px 0 24px rgba(36,0,94,.08); z-index: 1; }
+.entrada-form .card { margin: 0 auto !important; width: 100%; border: 0; box-shadow: none; padding: 0; background: none; }
+.logo-empresa { height: auto; max-height: 96px; max-width: 240px; object-fit: contain; margin-bottom: 18px; }
+.entrada-rodape { display: none; height: 26px; width: auto; margin: 28px auto 0; opacity: .85; }
+.entrada-onion { display: grid; place-items: center; padding: 40px;
+  background: radial-gradient(circle at 25% 20%, #f3eafb 0, transparent 55%), radial-gradient(circle at 80% 85%, #dff7f1 0, transparent 55%), #f7f8fc; }
+.entrada-onion img { width: min(60%, 460px); height: auto; }
+@media (max-width: 800px) {
+  .entrada { grid-template-columns: 1fr; }
+  .entrada-form { padding: 24px; box-shadow: none; }
+  .entrada-onion { display: none; }
+  .entrada-rodape { display: block; }
+}
 @media (max-width: 640px) { .nav .marca img { height: 24px; } }
 /* descarte e edição do lead */
 .chip-descarte { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 600; background: #f1f3f6; color: #475569;

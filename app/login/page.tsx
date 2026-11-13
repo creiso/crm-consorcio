@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { createBrowserClient } from "@supabase/ssr";
 import Turnstile, { SITE_KEY, type TurnstileRef } from "../Turnstile";
+import Entrada, { LogoEntrada } from "../Entrada";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -30,8 +31,9 @@ export default function Login() {
   }
 
   return (
+    <Entrada>
     <form onSubmit={entrar} className="card" style={{ maxWidth: 360, margin: "60px auto", display: "grid", gap: 10 }}>
-      <img src="/onioncrm.png" alt="OnionCRM" className="logo-entrada" />
+      <LogoEntrada />
       <h1 style={{ margin: 0 }}>Entrar</h1>
       <input type="email" placeholder="E-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
       <input type="password" placeholder="Senha" value={senha} onChange={(e) => setSenha(e.target.value)} required />
@@ -40,5 +42,6 @@ export default function Login() {
       <button className="btn" disabled={busy || (!!SITE_KEY && !captcha)}>{busy ? "Entrando…" : "Entrar"}</button>
       <small style={{ textAlign: "center" }}><Link href="/esqueci-senha">Esqueci minha senha</Link></small>
     </form>
+    </Entrada>
   );
 }

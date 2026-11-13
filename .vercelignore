@@ -6,3 +6,5 @@ app-desktop
 avapro-robo
 .claude
 *.zip
+empresas.local.json
+*.local.sql

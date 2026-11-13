@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 120" role="img" aria-label="Sua Empresa">
+  <rect x="6" y="22" width="76" height="76" rx="16" fill="#0b4ea2"/>
+  <path d="M26 78V44l18 18 18-18v34" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="98" y="58" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#5b6b82">grupo</text>
+  <text x="98" y="92" font-family="Arial, Helvetica, sans-serif" font-size="34" font-weight="700" fill="#0b4ea2">Sua Empresa</text>
+</svg>
