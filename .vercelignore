@@ -4,3 +4,5 @@ node_modules
 whatsapp-conector
 app-desktop
 avapro-robo
+.claude
+*.zip
