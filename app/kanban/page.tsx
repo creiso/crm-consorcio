@@ -9,6 +9,7 @@ import { haQuanto } from "@/lib/followup";
 import ConversaWhatsapp from "./ConversaWhatsapp";
 import { CotasDoLead, PagamentoModal } from "./Cotas";
 import { FollowUp } from "./FollowUp";
+import { AlertasAvapro } from "./AlertasAvapro";
 
 type Lead = {
   id: string; nome: string; telefone: string | null; email: string | null; cidade: string | null;
@@ -283,6 +284,7 @@ export default function Kanban() {
             <span className="pill-aviso">⚠ Rode o SQL 009_reuniao.sql no Supabase para ativar a coluna Reunião agendada</span>
           )}
         </div>
+        <AlertasAvapro />
         <div className="board">
           {STATUSES.map((s) => {
             const items = leads.filter((l) => l.status === s.id);

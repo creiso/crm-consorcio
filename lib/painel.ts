@@ -112,6 +112,30 @@ export async function descartesPorMotivo(inicio: Date, fim: Date, equipeId: stri
   return [...contagem].map(([id, qtd]) => ({ id, qtd })).sort((a, b) => b.qtd - a.qtd || (a.id === null ? 1 : b.id === null ? -1 : 0));
 }
 
+// Leads do AvaPro que chegaram no período e o que o consultor marcou no aviso do Kanban.
+// A equipe vem do consultor ligado a cada acesso (robô); acesso sem consultor só conta em "Todas as equipes".
+// null = SQL 020 ou 025 ainda não rodou.
+export type ResumoAvapro = { total: number; qualificado: number; perdido: number; semDecisao: number };
+export async function avaproNoPeriodo(inicio: Date, fim: Date, equipeId: string | null): Promise<ResumoAvapro | null> {
+  const supa = db();
+  const q = supa.from("avapro_leads").select("decisao")
+    .gte("recebido_em", inicio.toISOString()).lt("recebido_em", fim.toISOString()).limit(10000);
+  if (equipeId) {
+    const { data: consultores } = await supa.from("vendedores").select("id").eq("equipe_id", equipeId);
+    const { data: robos } = await supa.from("avapro_robos").select("id").in("vendedor_id", (consultores ?? []).map((v) => v.id));
+    q.in("robo_id", (robos ?? []).map((r) => r.id));
+  }
+  const { data, error } = await q;
+  if (error) return null;
+  const r = { total: data.length, qualificado: 0, perdido: 0, semDecisao: 0 };
+  for (const l of data) {
+    if (l.decisao === "qualificado") r.qualificado++;
+    else if (l.decisao === "perdido") r.perdido++;
+    else r.semDecisao++;
+  }
+  return r;
+}
+
 // Tempo de fechamento: média de dias entre o dia em que o lead chegou e o dia em que fechou,
 // dos leads que fecharam no período. null = SQL 021 ainda não rodou.
 export type TempoFechamento = { media: number | null; qtd: number };

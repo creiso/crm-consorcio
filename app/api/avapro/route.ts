@@ -23,7 +23,8 @@ export async function GET(req: Request) {
   const [config, robos, leads, capturas, vendedores] = await Promise.all([
     supa.from("avapro_config").select("*").eq("id", 1).maybeSingle(),
     supa.from("avapro_robos").select("*").order("criado_em"),
-    supa.from("avapro_leads").select("id, robo_id, nome, produto, recebido_em, estado, detalhe, telefone, lead_id")
+    // "*" e não a lista de colunas: antes do SQL 025 não existe "decisao" e a lista inteira falharia
+    supa.from("avapro_leads").select("*")
       .order("criado_em", { ascending: false }).limit(30),
     supa.from("avapro_capturas").select("id, robo_id, momento, resumo, criado_em").order("criado_em", { ascending: false }).limit(12),
     supa.from("vendedores").select("id, nome").eq("ativo", true).order("nome"),

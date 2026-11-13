@@ -457,3 +457,36 @@ span.tag { cursor: default; }
 .follow-apagar { margin-left: 10px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--muted);
   text-decoration: underline; cursor: pointer; }
 .follow-apagar:hover { color: #b4232c; }
+
+/* Aviso dos leads do AvaPro no Kanban: fica entre o topo e o quadro até alguém marcar Qualificado ou Perdido */
+.avapro-alertas { flex-shrink: 0; margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius);
+  background: #fff8e6; border: 1px solid #f3d999; display: grid; gap: 8px; }
+.avapro-alertas-tit { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.avapro-alertas-tit > span, .avapro-alertas-tit small { color: var(--muted); }
+.avapro-alertas-tit .btn { padding: 4px 10px; font-size: 12px; }
+.avapro-alertas-tit .erro { color: #b4232c; }
+.avapro-alertas-lista { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.avapro-alerta { flex: 0 0 auto; width: 300px; max-width: 100%; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; display: grid; gap: 3px; box-shadow: var(--shadow); animation: avapro-chega .4s ease; }
+.avapro-alerta b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avapro-alerta small { color: var(--muted); font-size: 12px; }
+.avapro-alerta .vencido { color: #b4232c; font-weight: 600; }
+.avapro-alerta-acoes { display: flex; gap: 6px; margin-top: 6px; }
+.avapro-alerta-acoes button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 8px; border-radius: 8px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--line); }
+.avapro-alerta-acoes button:disabled { opacity: .5; cursor: default; }
+.avapro-alerta-acoes .ok { border-color: #b9e3b9; color: #006300; }
+.avapro-alerta-acoes .ok:hover:not(:disabled) { background: #eefaee; }
+.avapro-alerta-acoes .nao { border-color: #f5c2c5; color: #b4232c; }
+.avapro-alerta-acoes .nao:hover:not(:disabled) { background: #fdf0f1; }
+@keyframes avapro-chega { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (max-width: 640px) { .avapro-alerta { width: 260px; } }
+
+/* Dash: bloco AvaPro (leads, qualificados e perdidos do mês) */
+.avapro-dash { margin-bottom: 16px; }
+.avapro-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.avapro-tiles .tile { padding: 4px 0; }
+.avapro-tiles .tile + .tile { border-left: 1px solid var(--line); padding-left: 16px; }
+.avapro-tiles .valor.bom { color: #006300; }
+.avapro-tiles .valor.ruim { color: #b4232c; }
+@media (max-width: 640px) { .avapro-dash { margin-bottom: 12px; } .avapro-tiles .tile + .tile { padding-left: 10px; } }

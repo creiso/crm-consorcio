@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { db } from "./supabase";
+import type { Perfil } from "./auth";
 import { upsertLeads } from "./leads";
 import { chaveConversa, leadsDosTelefones, telefoneWhatsapp } from "./whatsapp";
 
@@ -10,6 +11,7 @@ import { chaveConversa, leadsDosTelefones, telefoneWhatsapp } from "./whatsapp";
 export const ORIGEM_AVAPRO = "avapro";
 export const PRAZO_QUALIFICAR_H = 4;   // depois disso o botão "Qualificar" some da notificação
 export const LIMITE_ROBO_MIN = 15;     // sem conseguir ler as notificações há mais que isso: conta como parado
+export const DIAS_PARA_DECIDIR = 7;    // lead sem decisão há mais tempo sai do aviso do Kanban (no Dash fica como "sem decisão")
 const LIMITE_CONTATO_MIN = 3;          // a extensão fala com o CRM a cada minuto
 const MAX_EVENTOS = 40;
 const MAX_CAPTURAS = 60;
@@ -85,7 +87,7 @@ function avisoDoResultado(estado: string, robo: Pick<Robo, "nome" | "conta">, le
   const quem = `AvaPro (${apelido(robo)})`;
   if (estado === "qualificado") return `✅ ${quem}: o robô qualificou o lead ${lead.nome}.`;
   if (estado === "clicado") return `⚠️ ${quem}: o robô clicou em Qualificar no lead ${lead.nome}, mas não deu para confirmar que valeu. Confira no AvaPro ${ate}.`;
-  if (estado === "sem_botao") return `⚠️ ${quem}: não achei o botão Qualificar na notificação do lead ${lead.nome}. Confira no AvaPro ${ate}.`;
+  // "sem_botao" não avisa: a notificação do AvaPro não tem o botão, e o aviso do Kanban já pede a decisão
   if (estado === "falhou") return `⚠️ ${quem}: não consegui qualificar o lead ${lead.nome}${detalhe ? ` (${detalhe})` : ""}. Qualifique pelo AvaPro ${ate}.`;
   return null; // "aguardando": o aviso da chegada já pediu para qualificar à mão
 }
@@ -130,7 +132,7 @@ async function tratarEvento(e: Campos, robo: Robo, config: ConfigAvapro, agora: 
     if (!novo?.length) return; // reenvio: a equipe já foi avisada
     await avisar(config.avisar, `🔔 Lead novo no AvaPro (${apelido(robo)}): ${nome}${produto ? ` · ${produto}` : ""}. `
       + `Chegou às ${hora(recebido)} e o prazo para qualificar vai até ${hora(prazoDe(recebido))}. `
-      + (config.clicar ? "O robô vai clicar em Qualificar." : "O clique automático está desligado: qualifique pelo AvaPro."), agora);
+      + "Depois marque no Kanban do CRM se ficou qualificado ou foi perdido.", agora);
     return;
   }
 
@@ -258,4 +260,58 @@ export async function primeiraMensagemDoAvapro(padrao: string) {
   const { data: config } = await db().from("avapro_config").select("primeiro_contato, primeira_mensagem").eq("id", 1).maybeSingle();
   if (!config?.primeiro_contato) return null;
   return String(config.primeira_mensagem ?? "").trim() || padrao.trim() || null;
+}
+
+// Quais robôs cada um enxerga: admin todos (null = sem filtro); consultor os acessos ligados a ele;
+// coordenador os acessos dos consultores da equipe. Robô sem consultor (vai para a roleta) só o admin vê.
+async function robosDoPerfil(p: Perfil): Promise<string[] | null> {
+  if (p.papel === "admin") return null;
+  const supa = db();
+  let consultores = [p.id];
+  if (p.papel === "coordenador") {
+    const { data } = await supa.from("vendedores").select("id").eq("equipe_id", p.equipe_id ?? "00000000-0000-0000-0000-000000000000");
+    consultores = (data ?? []).map((v) => v.id as string);
+  }
+  if (!consultores.length) return [];
+  const { data } = await supa.from("avapro_robos").select("id").in("vendedor_id", consultores);
+  return (data ?? []).map((r) => r.id as string);
+}
+
+export type LeadParaDecidir = { id: string; nome: string; produto: string | null; acesso: string; recebido_em: string; prazo: string };
+
+// Leads do AvaPro que ainda esperam alguém marcar "Qualificado" ou "Perdido" (o aviso do Kanban).
+export async function leadsParaDecidir(p: Perfil, agora = new Date()): Promise<{ leads: LeadParaDecidir[]; sqlFaltando?: boolean }> {
+  const robos = await robosDoPerfil(p);
+  if (robos && !robos.length) return { leads: [] };
+  const desde = new Date(agora.getTime() - DIAS_PARA_DECIDIR * 86_400_000).toISOString();
+  const q = db().from("avapro_leads").select("id, nome, produto, recebido_em, avapro_robos(nome, conta)")
+    .is("decisao", null).gte("recebido_em", desde).order("recebido_em", { ascending: false }).limit(20);
+  if (robos) q.in("robo_id", robos);
+  const { data, error } = await q;
+  if (error) return { leads: [], sqlFaltando: true }; // SQL 020 ou 025 ainda não rodou
+  return {
+    leads: (data ?? []).map((l) => {
+      const robo = (Array.isArray(l.avapro_robos) ? l.avapro_robos[0] : l.avapro_robos) as Pick<Robo, "nome" | "conta"> | null;
+      return {
+        id: l.id, nome: l.nome, produto: l.produto, acesso: robo ? apelido(robo) : "AvaPro",
+        recebido_em: l.recebido_em, prazo: prazoDe(l.recebido_em).toISOString(),
+      };
+    }),
+  };
+}
+
+// Marca o lead como qualificado ou perdido. Vale o primeiro clique: se outra pessoa já marcou, avisa.
+export async function decidirLead(p: Perfil, id: string, decisao: string, agora = new Date()) {
+  if (decisao !== "qualificado" && decisao !== "perdido") return { status: 400, erro: "Escolha Qualificado ou Perdido." };
+  const supa = db();
+  const { data: lead } = await supa.from("avapro_leads").select("robo_id, decisao").eq("id", id).maybeSingle();
+  const robos = await robosDoPerfil(p);
+  if (!lead || (robos && !robos.includes(lead.robo_id))) return { status: 404, erro: "Lead do AvaPro não encontrado." };
+  if (lead.decisao) return { status: 409, erro: `Outra pessoa já marcou este lead como ${lead.decisao}.` };
+  const { data: marcou, error } = await supa.from("avapro_leads")
+    .update({ decisao, decidido_em: agora.toISOString(), decidido_por: p.id, atualizado_em: agora.toISOString() })
+    .eq("id", id).is("decisao", null).select("id");
+  if (error) return { status: 500, erro: error.message };
+  if (!marcou?.length) return { status: 409, erro: "Outra pessoa marcou este lead agora há pouco." };
+  return { status: 200, erro: null };
 }

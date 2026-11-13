@@ -3,7 +3,7 @@ import { exigirPerfil } from "@/lib/auth";
 import {
   intervaloMes, mesAnterior, mesAtualBR, nomeMes, hojeBR, diaBR,
   vendasEntre, validas, soma, ranking, rankingEquipes, listarEquipes, temposAtendimento,
-  descartesPorMotivo, tempoFechamento, leadsPorEtapaAgora,
+  descartesPorMotivo, tempoFechamento, leadsPorEtapaAgora, avaproNoPeriodo,
 } from "@/lib/painel";
 import DashboardView from "./DashboardView";
 import type { Dia } from "./VendasPorDia";
@@ -35,7 +35,7 @@ export default async function Dashboard({ searchParams }: { searchParams: { mes?
     return q.then((r) => r.count ?? 0);
   };
 
-  const [vendasMes, vendasAnt, todasDoMes, leadsMes, leadsAnt, etapasAgora, descartes, fechamento, fechamentoAnt] = await Promise.all([
+  const [vendasMes, vendasAnt, todasDoMes, leadsMes, leadsAnt, etapasAgora, descartes, fechamento, fechamentoAnt, avapro] = await Promise.all([
     vendasEntre(atual.inicio, atual.fim, equipeId),
     vendasEntre(ant.inicio, ant.fim, equipeId),
     // o placar das equipes compara todas, mesmo com o dashboard filtrado em uma
@@ -46,6 +46,7 @@ export default async function Dashboard({ searchParams }: { searchParams: { mes?
     descartesPorMotivo(atual.inicio, atual.fim, equipeId),
     tempoFechamento(atual.inicio, atual.fim, equipeId),
     tempoFechamento(ant.inicio, ant.fim, equipeId),
+    avaproNoPeriodo(atual.inicio, atual.fim, equipeId),
   ]);
 
   const ok = validas(vendasMes);
@@ -83,7 +84,7 @@ export default async function Dashboard({ searchParams }: { searchParams: { mes?
       conversao={leadsMes ? (clientes(ok) / leadsMes) * 100 : 0} conversaoAnt={leadsAnt ? (clientes(okAnt) / leadsAnt) * 100 : 0}
       leadsMes={leadsMes} leadsAnt={leadsAnt}
       fechamento={fechamento} fechamentoAnt={fechamentoAnt}
-      etapasAgora={etapasAgora} descartes={descartes}
+      etapasAgora={etapasAgora} descartes={descartes} avapro={avapro}
       hojeTotal={soma(vendasHoje)} hojeQtd={vendasHoje.length}
       dias={dias} hoje={ehMesAtual ? Number(hojeBR().slice(8, 10)) : null}
       placar={placar}

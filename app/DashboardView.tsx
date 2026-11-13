@@ -2,7 +2,7 @@ import Link from "next/link";
 import { brl } from "@/lib/supabase";
 import {
   nomeMes, brlCompacto, TZ, type LinhaRanking, type LinhaEquipe, type Equipe, type VendaPainel, type TemposAtendimento,
-  type LinhaDescarte, type TempoFechamento,
+  type LinhaDescarte, type TempoFechamento, type ResumoAvapro,
 } from "@/lib/painel";
 import { nomeDoMotivo } from "@/lib/descarte";
 import { textoDias } from "@/lib/cotas";
@@ -23,6 +23,7 @@ export type DashProps = {
   etapasAgora: { id: string; label: string; qtd: number }[];  // o Kanban agora, não só os leads do mês
   descartes: LinhaDescarte[] | null;                           // null = SQL 019 ainda não rodou
   fechamento: TempoFechamento | null; fechamentoAnt: TempoFechamento | null; // null = SQL 021 ainda não rodou
+  avapro: ResumoAvapro | null;                                 // null = SQL 020 ou 025 ainda não rodou
   vendas: VendaPainel[];
   tempos: TemposAtendimento | null; // null = SQL 008 ainda não rodou
   // escopo: equipe filtrada (admin) ou a equipe do coordenador; listaEquipes só vem para quem pode filtrar
@@ -275,6 +276,32 @@ export default function DashboardView(d: DashProps) {
           )}
         </div>
       </div>
+
+      {d.avapro && (
+        <div className="card avapro-dash">
+          <div className="card-tit">
+            <h3>AvaPro</h3>
+            <span>leads que chegaram em {mesNome}</span>
+          </div>
+          <div className="tiles avapro-tiles">
+            <div className="tile">
+              <span className="rotulo">AvaPro</span>
+              <div className="valor">{d.avapro.total}</div>
+              <span className="delta neutro">{!d.avapro.total ? "nenhum no mês" : d.avapro.semDecisao ? `${d.avapro.semDecisao} sem decisão` : "todos marcados"}</span>
+            </div>
+            <div className="tile">
+              <span className="rotulo">Qualificado</span>
+              <div className="valor bom">{d.avapro.qualificado}</div>
+              <span className="delta neutro">{d.avapro.total ? `${pct((d.avapro.qualificado / d.avapro.total) * 100)}% dos leads` : "—"}</span>
+            </div>
+            <div className="tile">
+              <span className="rotulo">Perdido</span>
+              <div className="valor ruim">{d.avapro.perdido}</div>
+              <span className="delta neutro">{d.avapro.total ? `${pct((d.avapro.perdido / d.avapro.total) * 100)}% dos leads` : "—"}</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="dash-grid">
         {comEquipes && (

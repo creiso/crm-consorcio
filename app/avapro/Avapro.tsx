@@ -5,7 +5,7 @@ type Situacao = { tipo: "ok" | "aviso" | "off"; texto: string };
 type Robo = { id: string; nome: string; conta: string | null; vendedor_id: string | null; versao: string | null; situacao: Situacao };
 type Lead = {
   id: string; robo_id: string; nome: string; produto: string | null; recebido_em: string; estado: string;
-  detalhe: string | null; telefone: string | null; lead_id: string | null;
+  detalhe: string | null; telefone: string | null; lead_id: string | null; decisao?: "qualificado" | "perdido" | null;
 };
 type Captura = { id: string; robo_id: string; momento: string; resumo: string | null; criado_em: string };
 type Dados = {
@@ -210,6 +210,7 @@ export default function Avapro() {
                     {ESTADO[l.estado] ?? l.estado}{l.detalhe ? ` · ${l.detalhe}` : ""}
                     {l.lead_id ? " · 🤖 entregue ao Kanban" : l.estado === "qualificado" ? " · ainda sem telefone para entregar ao Kanban" : ""}
                   </small>
+                  <small>{l.decisao === "qualificado" ? "✅ Marcado como qualificado" : l.decisao === "perdido" ? "✕ Marcado como perdido" : "⏳ Esperando alguém marcar no Kanban"}</small>
                 </span>
               </div>
             ))}
