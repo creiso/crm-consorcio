@@ -5,7 +5,7 @@
 const VERSAO = chrome.runtime.getManifest().version;
 const AVAPRO = "https://avapro.ademicon.com.br";
 const NOTIFICACOES = `${AVAPRO}/notification`;
-const CRM_PADRAO = "https://crm-consorcio-seven.vercel.app";
+const CRM_PADRAO = "https://crm-consorcio-lake.vercel.app";
 const SEM_RESPOSTA_MS = 150_000;        // a página não deu sinal depois de recarregada
 const TAREFA_MS = 120_000;              // quanto tempo um clique em "Qualificar" fica esperando a captura da tela
 const GUARDAR_VISTO_MS = 3 * 86_400_000;

@@ -1,6 +1,6 @@
 // Regras do app que não dependem da janela: para onde cada link vai e o que cada atalho faz.
 
-export const ENDERECO = "https://crm-consorcio-seven.vercel.app";
+export const ENDERECO = "https://crm-consorcio-lake.vercel.app";
 
 const FORA_DO_APP = new Set(["http:", "https:", "mailto:", "tel:", "whatsapp:"]);
 

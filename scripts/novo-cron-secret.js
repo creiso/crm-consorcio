@@ -15,7 +15,7 @@ const linhas = env.split(/\r?\n/).filter((l) => l && !l.startsWith("CRON_SECRET=
 fs.writeFileSync(".env.local", [...linhas, `CRON_SECRET=${secret}`].join("\n") + "\n");
 
 const sql = fs.readFileSync("supabase/004_agendador.sql", "utf8")
-  .replace("https://SEU-APP.vercel.app", "https://crm-consorcio-seven.vercel.app")
+  .replace("https://SEU-APP.vercel.app", "https://crm-consorcio-lake.vercel.app")
   .replace("SEU_CRON_SECRET", secret);
 fs.writeFileSync("supabase/004_agendador.local.sql", sql);
 console.log("CRON_SECRET novo gravado na Vercel, no .env.local e em supabase/004_agendador.local.sql");
