@@ -22,3 +22,7 @@ app-desktop/dist/
 empresas.local.json
 # atalho de inicialização do conector guardado enquanto ele está pausado
 *.pausado.vbs
+# configuração local do app do Claude neste Windows (caminhos do computador)
+.claude/launch.json
+# pacote do robô do AvaPro gerado para instalar (o código fica em avapro-robo/); o deploy também não envia .zip
+*.zip
