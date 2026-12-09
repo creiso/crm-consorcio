@@ -2,6 +2,7 @@ import { db } from "./supabase";
 import { ORIGEM_AVAPRO, primeiraMensagemDoAvapro } from "./avapro";
 import { colocarNome, esconderDados, trocarNomes } from "./dadosPessoais";
 import { rodarRoleta } from "./leads";
+import { LEADS_PELO_WHATSAPP } from "./pausas";
 import { textoFormulario } from "./texto";
 import { CHIP, chaveConversa, chaveDaConversa, conexaoNoAr, lerConexoes, telefoneWhatsapp, variacoesCelular } from "./whatsapp";
 
@@ -191,13 +192,14 @@ export async function simularResposta(turnos: TurnoIa[], agora = new Date()) {
 
 // null = a IA pode responder; senão, por que esta mensagem fica com o consultor.
 // donoDoNumero: no WhatsApp de um consultor, a IA só conversa com os leads dele.
-export function motivoSemIa(config: ConfigIa, conversa: Conversa, lead: Pick<LeadIa, "status" | "vendedor_id"> | null, agora: Date, donoDoNumero: string | null = null) {
+export function motivoSemIa(config: ConfigIa, conversa: Conversa, lead: Pick<LeadIa, "status" | "vendedor_id" | "origem"> | null, agora: Date, donoDoNumero: string | null = null) {
   if (config.modo === "desligada") return "IA desligada";
   if (conversa.ia_pausada) return "IA pausada nesta conversa";
   const teste = (config.numeros_teste ?? []).some((n) => chaveConversa(n) === chaveConversa(conversa.telefone));
   if (!teste) {
     if (config.modo === "teste") return "IA só para os números de teste";
     if (!lead) return "Número que não é lead";
+    if (!LEADS_PELO_WHATSAPP && lead.origem === "whatsapp") return "Lead que veio pelo WhatsApp";
     if (donoDoNumero && lead.vendedor_id !== donoDoNumero) return "Lead de outro consultor";
     if (!ETAPAS_DA_IA.includes(lead.status)) return "Lead em etapa com o consultor";
   }
@@ -453,6 +455,7 @@ export async function criarLeadsDoWhatsapp(
   recebidas: Recebida[], leads: Map<string, string>, agora = new Date(),
   dono: { conexao: number; vendedor_id: string; equipe_id: string | null } | null = null,
 ) {
+  if (!LEADS_PELO_WHATSAPP) return;
   const conexao = dono?.conexao ?? CHIP;
   const limite = agora.getTime() - LEAD_NOVO_DIAS * 86_400_000;
   const novas = recebidas.filter((m) => !m.de_mim && !leads.has(m.telefone) && /^55\d{10,11}$/.test(m.telefone) && new Date(m.em).getTime() > limite);

@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { LEADS_PELO_WHATSAPP } from "@/lib/pausas";
 
 // O consultor liga o próprio WhatsApp ao CRM: a IA passa a falar com os leads dele por esse número.
 type Situacao = {
@@ -105,7 +106,7 @@ export default function MeuWhatsapp({ semTitulo = false }: { semTitulo?: boolean
           <div><button className="btn secondary" disabled={ocupado} onClick={() => pedir("conectar")}>Conectar de novo</button></div>
         </>
       )}
-      {s.iaPara && s.situacao !== "desligado" && (
+      {LEADS_PELO_WHATSAPP && s.iaPara && s.situacao !== "desligado" && (
         <fieldset className="wa-ia-para" disabled={ocupado}>
           <legend>Com quem a IA fala neste número</legend>
           <label className={`wa-opcao ${!paraTodos ? "on" : ""}`}>

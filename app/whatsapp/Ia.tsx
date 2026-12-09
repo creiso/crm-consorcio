@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { LEADS_PELO_WHATSAPP } from "@/lib/pausas";
 import { MAX_EXEMPLOS, MAX_INSTRUCOES, juntarExemplos, lerExport, limparConversa, pessoasDe, sugerirEquipe, type Arquivo } from "@/lib/exportWhatsapp";
 
 type Conversa = {
@@ -27,7 +28,9 @@ Perguntas frequentes e respostas:
 const MODOS: { id: Modo; titulo: string; texto: string }[] = [
   { id: "desligada", titulo: "Desligada", texto: "Ninguém recebe resposta da IA. As mensagens de leads avisam o consultor no Kanban." },
   { id: "teste", titulo: "Só números de teste", texto: "A IA responde apenas os números listados abaixo. Comece por aqui." },
-  { id: "ligada", titulo: "Ligada para os leads", texto: "A IA responde os leads nas etapas Novo e Atendimento. Quem chamar o chip sem ser lead vira lead no Kanban, vai para um consultor pela roleta e também recebe resposta. No WhatsApp de cada consultor, ela fala só com os leads dele, ou com todos os contatos se ele escolher isso na aba Meu WhatsApp." },
+  { id: "ligada", titulo: "Ligada para os leads", texto: LEADS_PELO_WHATSAPP
+    ? "A IA responde os leads nas etapas Novo e Atendimento. Quem chamar o chip sem ser lead vira lead no Kanban, vai para um consultor pela roleta e também recebe resposta. No WhatsApp de cada consultor, ela fala só com os leads dele, ou com todos os contatos se ele escolher isso na aba Meu WhatsApp."
+    : "A IA responde os leads das planilhas e do AvaPro nas etapas Novo e Atendimento. Quem chamar o chip sem ser lead não vira lead nem recebe resposta da IA, e os leads que vieram pelo WhatsApp ficam com o consultor. No WhatsApp de cada consultor, ela fala só com os leads dele." },
 ];
 const AVISO_LIGADA = "No plano grátis do Gemini, o Google pode usar e pessoas podem ler o que é enviado, e os termos dele pedem para não enviar dados pessoais. "
   + "O CRM esconde nome, telefone, CPF e e-mail, mas outras informações que o cliente escrever podem passar.\n\nLigar a IA para os leads mesmo assim?";

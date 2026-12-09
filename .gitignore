@@ -20,3 +20,5 @@ whatsapp-conector/*.log
 app-desktop/dist/
 # empresas criadas pelo scripts/nova-empresa.js (projeto de cada uma na Vercel)
 empresas.local.json
+# atalho de inicialização do conector guardado enquanto ele está pausado
+*.pausado.vbs
