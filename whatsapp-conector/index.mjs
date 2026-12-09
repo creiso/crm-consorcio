@@ -25,6 +25,9 @@ const PRAZO_CRM_MS = 70_000;       // a resposta da IA é gerada dentro da chama
 const RECONEXAO_MAX_MS = 60_000;
 const ESPERA_RECUSADO_MS = 5 * 60_000;
 const VERSAO_VALE_MS = 6 * 3600_000;
+const GRUPOS_MS = 30 * 60_000;      // relê os grupos do chip de vez em quando (entrar num grupo também avisa)
+const GRUPOS_ESPERA_MS = 30_000;    // logo depois de conectar o WhatsApp recusa (rate-overlimit); avisos seguidos viram um pedido só
+const GRUPOS_DE_NOVO_MS = 5 * 60_000;
 
 const logger = pino({ level: process.env.LOG_NIVEL ?? "silent" });
 // A biblioteca de criptografia escreve chaves de sessão no console, então nada mais sai por ali.
@@ -55,7 +58,7 @@ const logDa = (sessao, ...a) => (sessao.id === CHIP ? log(...a) : log(`[conexão
 
 function sessaoDe(id) {
   if (!sessoes.has(id)) {
-    sessoes.set(id, { id, sock: null, abrindo: false, agendada: null, desligando: false, estado: "desconectado", qr: null, numero: null, aviso: null, tentativas: 0, jids: new Map() });
+    sessoes.set(id, { id, sock: null, abrindo: false, agendada: null, desligando: false, estado: "desconectado", qr: null, numero: null, aviso: null, tentativas: 0, jids: new Map(), grupos: null, gruposPendentes: false, gruposAgendada: null });
   }
   return sessoes.get(id);
 }
@@ -114,7 +117,11 @@ async function chamarCrm() {
     const recebidas = fila.recebidas.slice(0, LOTE);
     const resultados = fila.resultados.slice(0, LOTE);
     const chip = sessaoDe(CHIP);
-    const conexoes = [...sessoes.values()].map(({ id, estado, qr, numero, aviso }) => ({ id, estado, qr, numero, aviso }));
+    // grupos do chip só vão quando mudaram (para o CRM mostrar na escolha do grupo dos leads prontos)
+    const gruposVao = chip.gruposPendentes ? chip.grupos : null;
+    const conexoes = [...sessoes.values()].map(({ id, estado, qr, numero, aviso }) => ({
+      id, estado, qr, numero, aviso, ...(id === CHIP && gruposVao ? { grupos: gruposVao } : {}),
+    }));
     let enviar = [];
     let lista;
     try {
@@ -131,6 +138,7 @@ async function chamarCrm() {
       fila.recebidas.splice(0, recebidas.length);
       fila.resultados.splice(0, resultados.length);
       if (recebidas.length || resultados.length) salvarFila();
+      if (gruposVao && chip.grupos === gruposVao) chip.gruposPendentes = false;
       if (falhasCrm) log("CRM respondendo de novo.");
       falhasCrm = 0;
     } catch (e) {
@@ -192,7 +200,8 @@ async function enviarUma({ id, telefone, texto, conexao }) {
   const s = sessao?.sock;
   try {
     if (!sessao || sessao.estado !== "conectado" || !s) throw new Error("o WhatsApp deste número desconectou antes do envio");
-    let jid = sessao.jids.get(telefone);
+    // aviso em grupo: o CRM já manda o endereço do grupo (...@g.us)
+    let jid = telefone.endsWith("@g.us") ? telefone : sessao.jids.get(telefone);
     if (!jid) {
       const achados = await comPrazo(s.onWhatsApp(telefone));
       if (!achados?.[0]?.exists) throw new Error("este número não tem WhatsApp");
@@ -207,6 +216,34 @@ async function enviarUma({ id, telefone, texto, conexao }) {
   salvarFila();
   ultimaAtividade = Date.now();
   await espera(PAUSA_ENVIO_MS);
+}
+
+// Lê os grupos do chip daqui a pouco; vários pedidos nesse meio-tempo viram um só.
+// Usa a conexão que estiver aberta na hora (se reconectou no meio, vale a nova).
+function agendarGrupos(sessao, s, ms = GRUPOS_ESPERA_MS, forcar = false) {
+  if (sessao.id !== CHIP || sessao.gruposAgendada) return;
+  sessao.gruposAgendada = setTimeout(() => {
+    sessao.gruposAgendada = null;
+    lerGrupos(sessao, sessao.sock, forcar);
+  }, ms);
+}
+
+// Grupos de que o chip participa (só id e nome). Os números dos consultores não entram: é o celular deles.
+// forcar: manda de novo mesmo sem mudança (o CRM pode ter perdido, por exemplo antes do SQL 027)
+async function lerGrupos(sessao, s, forcar = false) {
+  if (sessao.id !== CHIP || s !== sessao.sock || sessao.estado !== "conectado") return;
+  try {
+    const todos = await comPrazo(s.groupFetchAllParticipating());
+    const grupos = Object.values(todos ?? {}).map((g) => ({ id: g.id, nome: String(g.subject ?? "").slice(0, 100) }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    if (!forcar && JSON.stringify(grupos) === JSON.stringify(sessao.grupos)) return;
+    sessao.grupos = grupos;
+    sessao.gruposPendentes = true;
+    avisarCrm();
+  } catch (e) {
+    log("Não consegui ler os grupos do chip:", e.message, "(tento de novo em 5 min)");
+    agendarGrupos(sessao, s, GRUPOS_DE_NOVO_MS, forcar);
+  }
 }
 
 async function aoReceber(sessao, s, messages) {
@@ -249,6 +286,7 @@ function aoMudarConexao(sessao, s, { connection, lastDisconnect, qr: novoQr }) {
     Object.assign(sessao, { estado: "conectado", qr: null, aviso: null, numero: jidDecode(s.user?.id)?.user ?? null, tentativas: 0 });
     logDa(sessao, "Conectado ao WhatsApp.");
     avisarCrm();
+    agendarGrupos(sessao, s);
   }
   if (connection === "close") {
     Object.assign(sessao, { estado: "desconectado", qr: null, sock: null });
@@ -313,6 +351,8 @@ async function conectar(sessao) {
     s.ev.on("creds.update", () => (s === sessao.sock ? saveCreds() : undefined));
     s.ev.on("connection.update", (u) => aoMudarConexao(sessao, s, u));
     s.ev.on("messages.upsert", ({ messages }) => aoReceber(sessao, s, messages));
+    // entrou, saiu ou o grupo mudou de nome: lê a lista de novo
+    for (const ev of ["groups.upsert", "groups.update", "group-participants.update"]) s.ev.on(ev, () => agendarGrupos(sessao, s));
   } catch (e) {
     logDa(sessao, "Falha ao abrir a conexão:", e.message);
     agendarConexao(sessao, RECONEXAO_MAX_MS);
@@ -337,4 +377,5 @@ trava.listen("\\\\.\\pipe\\crm-whatsapp-conector", () => {
   log("Conector ligado.");
   conectar(sessaoDe(CHIP)); // os números dos consultores ligam quando o CRM disser quais são
   chamarCrm();
+  setInterval(() => agendarGrupos(sessaoDe(CHIP), sessaoDe(CHIP).sock, 0, true), GRUPOS_MS);
 });

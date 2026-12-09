@@ -212,6 +212,25 @@ export default function Kanban() {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", voltar); window.removeEventListener("focus", voltar); };
   }, [load]);
 
+  // link "Abrir no CRM" do grupo dos leads prontos (/kanban?abrir=<id>): abre a ficha quando o lead chegar no quadro.
+  // Lead que a pessoa não pode ver não vem na lista, então nada abre.
+  const abrirRef = useRef<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    abrirRef.current = params.get("abrir");
+    if (abrirRef.current) {
+      params.delete("abrir");
+      window.history.replaceState(null, "", window.location.pathname + (params.size ? `?${params}` : ""));
+    }
+  }, []);
+  useEffect(() => {
+    const alvo = abrirRef.current && leads.find((l) => l.id === abrirRef.current);
+    if (!alvo) return;
+    abrirRef.current = null;
+    setEtapa(alvo.status);
+    setAberto(alvo.id);
+  }, [leads]);
+
   // busca no servidor, esperando a pessoa parar de digitar
   useEffect(() => {
     const t = setTimeout(() => { buscaRef.current = busca.trim(); load(); }, 350);

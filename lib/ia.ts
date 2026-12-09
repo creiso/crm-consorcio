@@ -24,7 +24,7 @@ const TEMPO_MAX_MS = 20_000;        // a chamada do conector não pode ficar pre
 const HISTORICO = 30;
 const LOTE = 10;
 const ETAPAS_DA_IA = ["lead", "atendimento"]; // da reunião em diante (e no descarte) fica com o consultor
-const CAMPOS_LEAD = "id, nome, status, origem, vendedor_id, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
+export const CAMPOS_LEAD = "id, nome, status, origem, vendedor_id, interesse, valor_pretendido, valor_consorcio, conhece_consorcio";
 const LEAD_NOVO_DIAS = 7;           // quem chamou há mais tempo que isso (conector desligado) não vira lead
 const NUMERO_DESLIGADO_MS = 10 * 60_000; // WhatsApp do consultor fora do ar por mais que isso: a conversa vai para ele
 
@@ -40,20 +40,22 @@ export type ConfigIa = {
   erro: string | null; parada_ate: string | null;
   // só existem depois do SQL 018
   primeiro_contato?: boolean; primeira_mensagem?: string; primeiro_contato_limite?: number; primeiro_contato_desde?: string | null;
+  grupo_aviso?: string | null; // grupo que recebe os leads prontos (SQL 027)
 };
 export type Conversa = {
   chave: string; telefone: string; lead_id: string | null; ultima_recebida_em: string | null;
   aguardando_ia: boolean; tentativas_ia: number; ia_pausada: boolean; motivo: string | null; pausada_em: string | null;
   conexao_id?: number; // por qual número (SQL 022); sem ele, o chip
 };
-type LeadIa = {
+export type LeadIa = {
   id: string; nome: string; status: string; origem?: string | null; vendedor_id?: string | null; interesse: string | null; valor_pretendido: number | null;
   valor_consorcio: string | null; conhece_consorcio: string | null;
 };
 // Coluna da conexão só quando não é o chip: assim o mesmo código funciona antes do SQL 022.
 const daConexao = (conexao: number | undefined) => (conexao && conexao !== CHIP ? { conexao_id: conexao } : {});
 export type TurnoIa = { de: "cliente" | "equipe"; texto: string };
-export type RespostaIa = { resposta: string; transferir: boolean; motivo: string };
+// pronto: transferiu e a pessoa quer seguir com um consultor (não é quem pediu para parar). Vai para o grupo.
+export type RespostaIa = { resposta: string; transferir: boolean; pronto: boolean; motivo: string };
 
 class ErroIa extends Error {
   constructor(readonly tipo: "limite" | "configuracao" | "bloqueada" | "falha", mensagem: string) {
@@ -89,7 +91,7 @@ Passe para um consultor (transferir = true) quando a pessoa:
 - perguntar valores ou condições que não estão nas informações da empresa, ou algo que você não sabe responder com certeza;
 - reclamar, estiver irritada ou pedir para falar com uma pessoa;
 - pedir para não receber mais mensagens.
-Dúvida que o básico acima responde não é motivo para transferir: responda e siga a conversa. Se não tiver certeza da resposta, transfira. Ao transferir, escreva em "resposta" uma frase curta avisando que um consultor vai continuar a conversa, sem fazer pergunta e sem prometer quando ele vai responder. Se a pessoa pediu para parar, só peça desculpas e diga que não vai mais enviar mensagens. Em "motivo", explique em poucas palavras, para o consultor, por que transferiu e o que a pessoa já contou. Sem transferir, deixe "motivo" vazio.`;
+Dúvida que o básico acima responde não é motivo para transferir: responda e siga a conversa. Se não tiver certeza da resposta, transfira. Ao transferir, escreva em "resposta" uma frase curta avisando que um consultor vai continuar a conversa, sem fazer pergunta e sem prometer quando ele vai responder. Se a pessoa pediu para parar, só peça desculpas e diga que não vai mais enviar mensagens. Em "motivo", explique em poucas palavras, para o consultor, por que transferiu e o que a pessoa já contou. Sem transferir, deixe "motivo" vazio. Em "pronto", marque true quando transferir e a pessoa quiser seguir com um consultor; marque false se ela pediu para não receber mais mensagens ou se você não transferiu.`;
 
 const FORMATO = {
   type: "object",
@@ -97,8 +99,9 @@ const FORMATO = {
     resposta: { type: "string", description: "Mensagem que será enviada ao cliente no WhatsApp." },
     transferir: { type: "boolean", description: "true quando um consultor deve assumir a conversa." },
     motivo: { type: "string", description: "Por que transferiu, para o consultor ler. Vazio se não transferiu." },
+    pronto: { type: "boolean", description: "true quando transferiu e a pessoa quer seguir com um consultor; false se pediu para parar ou se não transferiu." },
   },
-  required: ["resposta", "transferir", "motivo"],
+  required: ["resposta", "transferir", "motivo", "pronto"],
   additionalProperties: false,
 };
 
@@ -177,7 +180,9 @@ async function pedirAoGemini(instrucoes: string, conversa: ReturnType<typeof mon
   try {
     const j = JSON.parse(texto);
     if (typeof j.resposta !== "string" || typeof j.transferir !== "boolean") throw new Error();
-    return { resposta: j.resposta.trim(), transferir: j.transferir, motivo: String(j.motivo ?? "").trim() };
+    // sem "pronto" (resposta fora do combinado): na dúvida, transferência conta como pronto
+    const pronto = j.transferir && (typeof j.pronto === "boolean" ? j.pronto : true);
+    return { resposta: j.resposta.trim(), transferir: j.transferir, pronto, motivo: String(j.motivo ?? "").trim() };
   } catch {
     throw new ErroIa("falha", "O Gemini devolveu uma resposta fora do formato.");
   }
@@ -219,6 +224,50 @@ async function paraConsultor(conversa: Conversa, motivo: string | null, pausar: 
     ...(pausar ? { ia_pausada: true, pausada_em: agora.toISOString(), motivo } : {}),
   }).eq("chave", conversa.chave);
   await marcarLead(conversa.lead_id, "aguardando", motivo);
+}
+
+// Telefone para gente ler: 5511988887777 → (11) 98888-7777. Outro formato fica como veio.
+function telefoneParaLer(telefone: string) {
+  const m = telefone.replace(/\D/g, "").match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : telefone;
+}
+
+// Mensagem do grupo dos leads prontos. Só leva o que existe (lead sem valor não ganha linha vazia).
+export function textoDoGrupo(d: {
+  nome?: string | null; telefone: string; consultor?: string | null; interesse?: string | null; valor?: string | null; motivo?: string | null; link?: string | null;
+}) {
+  return [
+    "🔔 *Lead pronto para atendimento*",
+    `*Nome:* ${d.nome || "sem nome"}`,
+    `*Telefone:* ${telefoneParaLer(d.telefone)}`,
+    d.consultor && `*Consultor:* ${d.consultor}`,
+    d.interesse && `*Interesse:* ${d.interesse}`,
+    d.valor && `*Valor:* ${d.valor}`,
+    d.motivo && `*O que contou:* ${d.motivo}`,
+    d.link && `*Abrir no CRM:* ${d.link}`,
+  ].filter(Boolean).join("\n");
+}
+
+// A IA decidiu que o lead está pronto para um consultor: os dados vão para o grupo escolhido na tela da IA.
+// Sai pelo chip, que precisa participar do grupo. Se falhar, a conversa segue igual (o Kanban já avisou).
+// O botão "Enviar teste para o grupo" da tela da IA usa a mesma função, com teste = true.
+export async function avisarGrupo(grupo: string | null | undefined, telefone: string, lead: LeadIa | null, motivo: string, teste = false) {
+  if (!grupo) return;
+  const supa = db();
+  const consultor = lead?.vendedor_id
+    ? ((await supa.from("vendedores").select("nome").eq("id", lead.vendedor_id).maybeSingle()).data?.nome as string | undefined)
+    : null;
+  const valor = lead?.valor_pretendido
+    ? lead.valor_pretendido.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })
+    : textoFormulario(lead?.valor_consorcio);
+  const site = process.env.VERCEL_PROJECT_PRODUCTION_URL; // endereço principal do projeto na Vercel
+  const texto = (teste ? "🧪 _Teste do aviso: nada mudou neste lead._\n\n" : "") + textoDoGrupo({
+    nome: lead?.nome, telefone, consultor, interesse: textoFormulario(lead?.interesse), valor, motivo,
+    link: lead && site ? `https://${site}/kanban?abrir=${lead.id}` : null,
+  });
+  // sem lead_id: é um aviso interno, não entra na conversa do lead
+  const { error } = await supa.from("whatsapp_mensagens").insert({ telefone: grupo, texto, direcao: "enviada", origem: "crm", status: "pendente" });
+  if (error) throw new Error(error.message);
 }
 
 // Devolve false quando o Gemini está fora: não adianta tentar as outras conversas agora.
@@ -300,6 +349,7 @@ async function responderUma(conversa: Conversa, config: ConfigIa, agora: Date, d
   }
   if (r.transferir) {
     await paraConsultor(conversa, r.motivo || "A IA passou a conversa para um consultor", true, agora);
+    if (r.pronto) await avisarGrupo(config.grupo_aviso, conversa.telefone, lead, r.motivo).catch((e) => console.error("Aviso no grupo:", e.message));
     return true;
   }
   await supa.from("whatsapp_conversas").update({ aguardando_ia: false, tentativas_ia: 0 }).eq("chave", conversa.chave);

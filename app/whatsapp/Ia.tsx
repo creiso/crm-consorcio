@@ -11,6 +11,8 @@ type Situacao = {
   sqlFaltando?: boolean; modo?: Modo; numeros_teste?: string[]; instrucoes?: string; exemplos?: string;
   erro?: string | null; erro_em?: string | null; modelo?: string; chaveConfigurada?: boolean; respostasHoje?: number; conversas?: Conversa[];
   primeiro_contato?: boolean; primeira_mensagem?: string; primeiro_contato_limite?: number; primeirasHoje?: number;
+  // grupo dos leads prontos (SQL 027): grupos = undefined antes do SQL
+  grupo_aviso?: string | null; grupo_aviso_nome?: string | null; grupos?: { id: string; nome: string }[]; gruposEm?: string | null;
 };
 type Modo = "desligada" | "teste" | "ligada";
 type Turno = { de: "cliente" | "equipe"; texto: string; nota?: string };
@@ -53,6 +55,8 @@ export default function Ia() {
   const [primeiroContato, setPrimeiroContato] = useState(false);
   const [primeira, setPrimeira] = useState("");
   const [limite, setLimite] = useState("30");
+  const [grupo, setGrupo] = useState("");
+  const [nomeTeste, setNomeTeste] = useState("");
   const [carregado, setCarregado] = useState(false);
   const [alterado, setAlterado] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -74,6 +78,7 @@ export default function Ia() {
       setPrimeiroContato(!!r.primeiro_contato);
       setPrimeira(r.primeira_mensagem || MODELO_PRIMEIRA);
       setLimite(String(r.primeiro_contato_limite ?? 30));
+      setGrupo(r.grupo_aviso ?? "");
       setCarregado(true);
     });
     const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, ATUALIZA_MS);
@@ -88,6 +93,7 @@ export default function Ia() {
     const r = await fetch("/api/whatsapp/ia", { method: "PUT", body: JSON.stringify({
       modo, numeros_teste: numeros, instrucoes, exemplos,
       primeiro_contato: primeiroContato, primeira_mensagem: primeira, primeiro_contato_limite: Number(limite),
+      ...(s?.grupos !== undefined ? { grupo_aviso: grupo } : {}),
     }) });
     const j = await r.json().catch(() => ({})) as { error?: string; numeros_teste?: string[] };
     setSalvando(false);
@@ -111,6 +117,17 @@ export default function Ia() {
     const r = await fetch("/api/whatsapp/ia/primeira", { method: "POST" });
     const j = await r.json().catch(() => ({})) as { error?: string; enviados?: number };
     setAviso(r.ok ? { ok: true, texto: `Na fila para ${j.enviados} número(s) de teste.` } : { ok: false, texto: j.error ?? "Não foi possível enviar." });
+  }
+
+  // manda ao grupo o aviso de um lead (marcado como teste), para ver como ele chega
+  async function testarGrupo() {
+    if (alterado && !(await salvar())) return;
+    setAviso(null);
+    const r = await fetch("/api/whatsapp/ia/grupo", { method: "POST", body: JSON.stringify({ nome: nomeTeste }) });
+    const j = await r.json().catch(() => ({})) as { error?: string; lead?: string; grupo?: string | null };
+    setAviso(r.ok
+      ? { ok: true, texto: `Aviso de ${j.lead} na fila para ${j.grupo ?? "o grupo"}. Chega em alguns segundos, se o conector estiver ligado.` }
+      : { ok: false, texto: j.error ?? "Não foi possível enviar." });
   }
 
   async function conversa(chave: string, acao: "pausar" | "devolver") {
@@ -175,6 +192,33 @@ export default function Ia() {
             </>
           )}
         </div>
+
+        <label className="wa-campo">
+          Grupo para os leads prontos
+          {s.grupos === undefined ? <small>Rode o SQL 027_grupo_dos_leads_prontos.sql no Supabase para ativar.</small> : (
+            <>
+              <select value={grupo} onChange={(e) => mudou(setGrupo)(e.target.value)}>
+                <option value="">Nenhum (o aviso fica só no Kanban)</option>
+                {s.grupo_aviso && !s.grupos.some((g) => g.id === s.grupo_aviso) && (
+                  <option value={s.grupo_aviso}>{s.grupo_aviso_nome || "Grupo escolhido"} (o chip não aparece mais nele)</option>
+                )}
+                {s.grupos.map((g) => <option key={g.id} value={g.id}>{g.nome || "Grupo sem nome"}</option>)}
+              </select>
+              <small>
+                Quando a IA decidir que o lead está pronto para um consultor, o chip manda no grupo o nome, o telefone, o consultor e o que o lead contou.
+                Quem pede para não receber mensagens não vai para o grupo. O chip precisa participar do grupo
+                {s.gruposEm ? `; lista lida às ${hora(s.gruposEm)}` : "; a lista aparece quando o conector estiver ligado e conectado"}.
+              </small>
+              {grupo && (
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontWeight: 400 }}>
+                  <input placeholder="Nome do lead (opcional)" style={{ flex: "1 1 180px" }} value={nomeTeste} onChange={(e) => setNomeTeste(e.target.value)} />
+                  <button type="button" className="btn secondary" onClick={testarGrupo}>Enviar teste para o grupo</button>
+                </div>
+              )}
+              {grupo && <small>Sem nome, vai o último lead que a IA passou para um consultor. O lead não muda em nada.</small>}
+            </>
+          )}
+        </label>
 
         {aviso && <small style={{ color: aviso.ok ? "#006300" : "#b4232c" }}>{aviso.texto}</small>}
         <div><button className="btn" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Salvar"}</button></div>
